@@ -5,7 +5,7 @@ Linux inside: green phosphor on black, digital rain, and the whole phone in it.
 
 <p>
   <img src="docs/the-choice.jpg" width="270" alt="Swipe down: the red pill or the blue pill">
-  <img src="docs/rabbit-hole.jpg" width="270" alt="The red pill: down the rabbit hole">
+  <img src="docs/home.jpg" width="270" alt="Home: the time built out of the rain, an agent falling, the FASTFETCH window and the dock">
 </p>
 
 ## What's in it
