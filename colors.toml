@@ -1,0 +1,42 @@
+# Matrix Neo: the green phosphor of the Matrix desktop (~/.config/hypr/hyprland.conf's palette), for the whole phone.
+# The code's green does the accents, white-hot green the heads, a black with green in it the glass.
+# Made for omalauncher (the matrix-neo repo: face, drawer, swipe-down, key bar, strip); works as an Omarchy theme too.
+
+mode = "dark"
+
+accent               = "#00ff41"   # the code's green: icons, highlights, the focus ring
+cursor               = "#00ff41"
+selection            = "#0b3d18"
+selection_background = "#0b3d18"
+selection_foreground = "#d4ffd9"
+
+background           = "#020c04"   # CRT phosphor off: tiles' glass, panels
+dark_background      = "#010802"
+darker_background    = "#000501"
+lighter_background   = "#06210d"   # raised cards
+
+foreground           = "#b9ffc9"   # text
+light_foreground     = "#c9ffd4"
+bright_foreground    = "#d4ffd9"   # white-hot
+dark_foreground      = "#23934a"   # secondary text, labels
+muted                = "#0f5a24"   # lines, rules, borders
+
+hyprland_active_border   = "rgba(00ff41ff) rgba(d4ffd9ff) 45deg"
+hyprland_inactive_border = "rgba(0b3d18ff)"
+
+# Terminals keep real colors, leaned green, so Claude Code, btop and git stay readable.
+red                  = "#ff3b3b"
+green                = "#00ff41"
+yellow               = "#c6ff3d"
+orange               = "#ffb02e"
+blue                 = "#3dd6ff"
+magenta              = "#d68cff"
+cyan                 = "#4dffb4"
+brown                = "#7a6a2b"
+
+bright_red           = "#ff7a7a"
+bright_green         = "#7dff9c"
+bright_yellow        = "#e2ff8a"
+bright_blue          = "#8ae6ff"
+bright_magenta       = "#e6b8ff"
+bright_cyan          = "#a6ffd8"

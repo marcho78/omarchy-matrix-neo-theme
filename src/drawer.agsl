@@ -1,0 +1,40 @@
+// The drawer's backdrop: the far rain only, slow and dim, so the icons stay readable; a glow along the top and
+// the tube's scanlines.
+uniform half4 ink;
+uniform half4 bgc;
+uniform float wdp;
+uniform float tt;
+
+float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float h21(float2 p) { float3 q = fract(float3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+
+half4 main(float2 p) {
+  float px = size.x / wdp;
+  float2 uv = p / size;
+  half3 col = bgc.rgb;
+  float cw = 11.0 * px;
+  float bx = cw / 10.0; float by = bx * 0.86; float rh = by * 17.0;
+  float cx = floor(p.x / cw); float cy = floor(p.y / rh);
+  if (h11(cx * 1.731 + 5.0) < 0.55) {
+    float rows = size.y / rh;
+    float sd = cx * 3.17 + 2.0;
+    float s = 3.0 * (0.55 + 0.9 * h11(sd));
+    float tail = 9.0 + 20.0 * h11(sd + 1.7);
+    float cyc = rows + tail + rows * (0.2 + 0.9 * h11(sd + 3.1));
+    float d = mod(tt * s + h11(sd + 5.9) * cyc, cyc) - cy;
+    if (d >= 0.0 && d < tail) {
+      float t = 1.0 - d / tail;
+      float2 cell = float2(cx, cy);
+      float g = floor(h21(cell * 0.913 + float2(floor(tt * (0.1 + h21(cell))) * 1.37, 3.1)) * 48.0);
+      float2 local = (p - float2(cx * cw, cy * rh)) / float2(bx, by) - 1.0;
+      float2 b = floor(local);
+      float lit = 0.0;
+      if (b.x >= 0.0 && b.x < 8.0 && b.y >= 0.0 && b.y < 15.0) lit = glyphBit(g, b);
+      col += ink.rgb * half(lit * t * t * 0.16 + (d < 1.0 ? lit * 0.14 : 0.0));
+    }
+  }
+  col += ink.rgb * half(0.06 * exp(-uv.y * 9.0));
+  float line = mod(p.y, 3.0) < 1.0 ? 0.88 : 1.0;
+  col *= half(line);
+  return half4(col, 1.0);
+}

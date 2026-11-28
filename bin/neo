@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Switches the launcher between the Matrix Neo look and the look you had. The look is style.toml (theme,
+# wallpaper, font, frames, the drawer) plus the Neo face, a home page that only exists while the look is on.
+# The key bar and the strip follow the theme by themselves.
+#
+#   neo            on if it's off, off if it's on
+#   neo on|off
+#   neo status
+set -u
+
+dir="$HOME/.config/omalauncher/style"
+style="$dir/style.toml"
+look="$dir/style.neo.toml"
+before="$dir/style.before-neo.toml"
+widgets="$HOME/.config/omalauncher/widgets"
+layout="$HOME/.config/omalauncher/home/layout.toml"
+face="matrix-neo.owl"
+stash="$HOME/.local/share/matrix-neo"
+
+is_on() { grep -q '^theme = "matrix-neo"' "$style"; }
+put() { cp "$1" "$style.new" && mv "$style.new" "$style"; }
+
+# Puts the face's page just left of the first page of tiles, so home-page = 0 opens on it.
+place_face() {
+  python3 - "$layout" "$face" <<'PY'
+import re, sys
+path, face = sys.argv[1], sys.argv[2]
+s = open(path).read()
+pages = re.split(r'(?m)^(?=\[\[page\]\])', s)
+head, pages = pages[0], pages[1:]
+pages = [p for p in pages if f'face = "{face}"' not in p]
+first_tiles = next((i for i, p in enumerate(pages) if 'tiles' in p), len(pages))
+pages.insert(first_tiles, f'[[page]]\nface = "{face}"\n\n')
+open(path + ".new", "w").write(head + "".join(pages))
+PY
+  mv "$layout.new" "$layout"
+}
+
+turn_on() {
+  if is_on; then echo "Matrix Neo is already on"; return; fi
+  [ -f "$look" ] || { echo "neo: $look is missing" >&2; exit 1; }
+  cp "$style" "$before" || exit 1
+  if [ ! -f "$widgets/$face" ] && [ -f "$stash/$face" ]; then
+    cp "$stash/$face" "$widgets/$face.new" && mv "$widgets/$face.new" "$widgets/$face"
+    sleep 2
+  fi
+  place_face
+  sleep 1
+  put "$look" || exit 1
+  echo "Matrix Neo on. Back to what you had: neo off"
+}
+
+turn_off() {
+  if ! is_on; then echo "Matrix Neo is already off"; return; fi
+  [ -f "$before" ] || { echo "neo: no saved look to go back to ($before)" >&2; exit 1; }
+  cp "$style" "$look.new" && mv "$look.new" "$look"
+  put "$before" || exit 1
+  mkdir -p "$stash"
+  if [ -f "$widgets/$face" ]; then
+    sleep 1
+    mv "$widgets/$face" "$stash/$face"
+  fi
+  echo "Back to your look. Matrix Neo again: neo on"
+}
+
+case "${1:-toggle}" in
+  on) turn_on ;;
+  off) turn_off ;;
+  toggle) if is_on; then turn_off; else turn_on; fi ;;
+  status) if is_on; then echo on; else echo off; fi ;;
+  *) echo "usage: neo [on|off|status]" >&2; exit 2 ;;
+esac

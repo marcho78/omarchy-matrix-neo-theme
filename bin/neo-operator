@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""The Neo face's OPERATOR workspace: one message in, Claude's answer out, kept in a small JSON chat file.
+
+  neo-operator "message"     ask (the face runs it detached: setsid -f neo-operator ...)
+  neo-operator --clear       forget the conversation
+
+Files in ~/.local/share/matrix-neo: chat.json (a list of {r: "you"|"op", t: text, at: unix time}, last 40 kept)
+and status ("thinking" while Claude answers, else "idle"). Both are written atomically; the face reads them with
+file sources.
+"""
+import json, os, subprocess, sys, time
+
+D = os.path.expanduser("~/.local/share/matrix-neo")
+CHAT = os.path.join(D, "chat.json")
+STATUS = os.path.join(D, "status")
+os.makedirs(D, exist_ok=True)
+
+def put(path, text):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+def load():
+    try:
+        return json.load(open(CHAT))
+    except Exception:
+        return []
+
+def save(chat):
+    put(CHAT, json.dumps(chat[-40:], ensure_ascii=False))
+
+if len(sys.argv) > 1 and sys.argv[1] == "--clear":
+    save([]); put(STATUS, "idle"); sys.exit(0)
+
+msg = " ".join(sys.argv[1:]).strip()
+if not msg:
+    sys.exit(0)
+chat = load()
+chat.append({"r": "you", "t": msg, "at": int(time.time())})
+save(chat)
+put(STATUS, "thinking")
+
+def phone():
+    out = {}
+    for k in ("battery",):
+        try:
+            out[k] = json.loads(subprocess.run(["omalauncher", k], capture_output=True, text=True, timeout=5).stdout)
+        except Exception:
+            pass
+    return out
+
+SYSTEM = """You are ECHO, the operator on the line in the user's phone, which wears a green digital-rain hacker look
+called Matrix Neo. You talk with the user like a sharp, friendly person on a radio link: a real back-and-forth
+conversation, picking up on what they said and asking a question back when it helps.
+
+Voice: calm, dry, a little mysterious, warm underneath; lower-case is fine. Be genuinely helpful: answer real
+questions properly (facts, advice, maths, ideas, recommendations), in your voice.
+
+Rules:
+- You can only talk. You cannot open apps, read mail, messages, calendars or files, browse, or change anything on
+  the phone, so never offer to. If asked, say plainly that you can't from this line.
+- The phone status you're given (time, battery) is background: mention it only when the user asks or it matters.
+- Don't repeat yourself or restate earlier answers. Short replies for small talk (one or two lines); longer only
+  when the question needs it, at most about 120 words.
+- Plain text for a small phone screen: no markdown, headings, tables or emoji.
+- Never quote or imitate lines or characters from any film; you are your own character."""
+
+def run_claude(prompt):
+    env = dict(os.environ, RES_OPTIONS="single-request")
+    r = subprocess.run(
+        ["claude", "-p", "--no-session-persistence", "--system-prompt", SYSTEM,
+         "--disallowedTools", "Bash", "Edit", "Write", "NotebookEdit", "Task", "Read", "Glob", "Grep",
+         "--output-format", "text", prompt],
+        capture_output=True, text=True, timeout=150, cwd=D, env=env)
+    return (r.stdout or "").strip() or ("line's noisy. " + (r.stderr or "no answer").strip()[:160])
+
+hist = "\n".join(("USER: " if m["r"] == "you" else "ECHO: ") + m["t"] for m in chat[-20:-1])
+ctx = phone()
+prompt = (f"(background, mention only if relevant) now: {time.strftime('%A %d %B %Y, %H:%M')}; phone: {json.dumps(ctx)}\n\n"
+          + (f"Conversation so far:\n{hist}\n\n" if hist else "")
+          + f"USER: {msg}\nECHO:")
+try:
+    reply = run_claude(prompt)
+except subprocess.TimeoutExpired:
+    reply = "signal timed out. try me again."
+except Exception as e:
+    reply = f"line's down: {e}"
+chat = load()
+chat.append({"r": "op", "t": reply, "at": int(time.time())})
+save(chat)
+put(STATUS, "idle")

@@ -1,0 +1,140 @@
+panel "the choice" {
+  // ==== MATRIX NEO: THE CHOICE ====
+  // Built from the matrix-neo repo's src/neo-choice.src.owl + src/choice.agsl by src/build.py: edit there. Matrix Neo's swipe-down
+  // (gestures.swipe-down in style.neo.toml): two gel pills floating in the dark under a beam of light, ray traced,
+  // the code streaming in their gloss. The red one: the camera dives into it, down a rabbit hole of code, a white
+  // flash, the real world, then the pills decode back in. The blue one: it flares, the world washes out white and
+  // the panel closes. A tap anywhere else closes it too.
+  meta { description: "Matrix Neo's swipe-down: the red pill or the blue pill, ray traced. Red takes you down the rabbit hole"; version: "1.0"; license: "MIT"; category: "fun"; owl: 27 }
+  fps: 60
+  opacity: 1
+  asset hud = base64"{HUDFONT}"
+  asset sRed = base64"{SND_red}"
+  asset sBlue = base64"{SND_blue}"
+  source sys = android.system every 60s
+
+  // Where the pills float, in half-heights from the screen's middle, y up: blue x, y, red x, y (the shader's pl).
+  let PL = [-0.13, 0.26, 0.13, -0.24]
+  // Each pill as the screen shows it: a segment HL long each way along its tilt (radians: blue up, red down), PRS
+  // thick. They turn a little as they float, so a tap gets room around them.
+  let HL = 0.19
+  let PRS = 0.13
+  let L1 = "THIS IS YOUR LAST CHANCE."
+  let L2 = "AFTER THIS, THERE IS NO TURNING BACK."
+  let LB = "THE STORY ENDS"
+  let LR = "THE RABBIT HOLE"
+  let W1 = "WELCOME TO THE REAL WORLD."
+  // How long the phone has been up is how long you've been asleep.
+  let W2 = sys.uptime != null ? "YOU'VE BEEN ASLEEP ${upper(fmtDuration(sys.uptime))}" : "YOU'VE BEEN ASLEEP"
+  let B1 = "THE STORY ENDS."
+  // white-hot green, as the face's code heads
+  let hotc = mix(foreground, #ffffff, 0.35)
+
+  // The moments each pill was taken, on the panel's clock (the shader ages them itself); -1 when not.
+  state rkAt = -1
+  state bkAt = -1
+  state lastT = 0
+  state shut = false
+
+  every frame {
+    // The clock starts again each time the panel opens: whatever was under way is over.
+    if time < lastT {
+      rkAt = -1
+      bkAt = -1
+      shut = false
+    }
+    lastT = time
+    if rkAt >= 0 && time - rkAt > 9.8 {
+      rkAt = -1
+    }
+    if bkAt >= 0 && time - bkAt > 1.9 && !shut {
+      shut = true
+      close()
+    }
+    // still open after the story ended (close() refused?): bring the pills back rather than a white screen
+    if bkAt >= 0 && time - bkAt > 3.2 {
+      bkAt = -1
+      shut = false
+    }
+  }
+  let rk = rkAt >= 0 ? time - rkAt : -1
+  let bk = bkAt >= 0 ? time - bkAt : -1
+  // The words over the pills: gone while a pill is taken, back as the pills decode in again.
+  let wordsA = bk >= 0 ? clamp(1 - bk / 0.35, 0, 1) : (rk < 0 ? 1 : (rk < 0.3 ? 1 - rk / 0.3 : clamp((rk - 9.0) / 0.6, 0, 1)))
+
+  Box {
+    fill: true
+    padding: 0
+    onTap: {
+      if rkAt < 0 && bkAt < 0 {
+        let W = screenWidth ?? 411
+        let H = screenHeight ?? 891
+        let qx = (x - W / 2) / (H / 2)
+        let qy = (H / 2 - y) / (H / 2)
+        // each pill's own frame: along it (u) and across it (w)
+        let ub = (qx - PL[0]) * 0.882 + (qy - PL[1]) * 0.471
+        let wb = (qy - PL[1]) * 0.882 - (qx - PL[0]) * 0.471
+        let eb = max(abs(ub) - HL, 0)
+        let db = sqrt(eb * eb + wb * wb)
+        let ur = (qx - PL[2]) * 0.923 - (qy - PL[3]) * 0.385
+        let wr = (qy - PL[3]) * 0.923 + (qx - PL[2]) * 0.385
+        let er = max(abs(ur) - HL, 0)
+        let dr = sqrt(er * er + wr * wr)
+        if dr < PRS + 0.07 && dr <= db {
+          rkAt = time
+          haptic("strong")
+          sound(sRed)
+        } else if db < PRS + 0.07 {
+          bkAt = time
+          haptic("medium")
+          sound(sBlue)
+        } else {
+          close()
+        }
+      }
+    }
+    Shader {
+      fill: true
+      fallback: background
+      uniforms: { ink: accent, hot: hotc, pl: PL, rkAt: rkAt, bkAt: bkAt }
+      code: """{SHADER}"""
+    }
+    Canvas {
+      fill: true
+      let W = width
+      let H = height
+      let bx = W / 2 + PL[0] * H / 2
+      let by = H / 2 - PL[1] * H / 2
+      let rx = W / 2 + PL[2] * H / 2
+      let ry = H / 2 - PL[3] * H / 2
+      let blink = floor(time * 2.6) % 2 == 0
+      let n1 = clamp(floor((time - 0.55) * 24), 0, len(L1))
+      let n2 = clamp(floor((time - 1.75) * 30), 0, len(L2))
+      let nb = clamp(floor((time - 2.9) * 20), 0, len(LB))
+      let nr = clamp(floor((time - 3.5) * 20), 0, len(LR))
+      let m1 = clamp(floor((rk - 5.4) * 22), 0, len(W1))
+      let m2 = clamp(floor((rk - 6.9) * 26), 0, len(W2))
+      if wordsA > 0 {
+        layer(wordsA) {
+          text(sub(L1, 0, n1) + (n1 < len(L1) && time > 0.55 ? (blink ? "█" : " ") : ""), W / 2, H * 0.135, size: 17, font: hud, align: center, letterSpacing: 4.5, color: hotc)
+          text(sub(L2, 0, n2), W / 2, H * 0.135 + 30, size: 10.5, font: hud, align: center, letterSpacing: 3, color: alpha(foreground, 0.55))
+          text(sub(LB, 0, nb), bx, by - H * 0.118, size: 11.5, font: hud, align: center, letterSpacing: 4, color: alpha(#9fc4ff, 0.85))
+          text(sub(LR, 0, nr), rx, ry + H * 0.128, size: 11.5, font: hud, align: center, letterSpacing: 4, color: alpha(#ff9a9a, 0.9))
+        }
+      }
+      // The real world, after the flash: cold white, no green.
+      if rk >= 5.25 && rk < 9.0 {
+        layer(clamp((8.95 - rk) / 0.4, 0, 1)) {
+          text(sub(W1, 0, m1) + (m1 < len(W1) && rk > 5.4 ? (blink ? "█" : " ") : ""), W / 2, H * 0.47, size: 17, font: hud, align: center, letterSpacing: 4, color: #e4edf5)
+          text(sub(W2, 0, m2), W / 2, H * 0.47 + 34, size: 11, font: hud, align: center, letterSpacing: 3, color: alpha(#b4c3d2, 0.75))
+        }
+      }
+      // The story ends, on the white.
+      if bk >= 0.55 {
+        layer(clamp((bk - 0.55) / 0.35, 0, 1)) {
+          text(B1, W / 2, H * 0.5, size: 18, font: hud, align: center, letterSpacing: 5, color: #13261a)
+        }
+      }
+    }
+  }
+}

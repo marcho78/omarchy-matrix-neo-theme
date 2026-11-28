@@ -1,0 +1,7 @@
+# scratch: test renders, old drafts, leftovers
+src/build/
+src/attic/
+__pycache__/
+*.pyc
+*.new
+*.tmp

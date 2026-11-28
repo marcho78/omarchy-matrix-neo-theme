@@ -1,0 +1,412 @@
+
+// THE CHOICE: Matrix Neo's swipe-down. Two gel pills float in the dark under a beam of light, the code streaming in
+// their gloss. Red: the camera dives into it, the pill decodes into code around it, down a rabbit hole of code to a
+// light, a white flash, the real world, and the pills decode back in. Blue: it flares and the world washes out white
+// (the panel then closes itself). Everything is solved analytically (capsules, planes, cylinders): no ray marching.
+uniform half4 ink;      // the code's green
+uniform half4 hot;      // white-hot green
+uniform float4 pl;      // where the pills float, in half-heights from the middle, y up: blue x y, red x y
+uniform float rkAt;     // the moment (on the panel's clock) the red pill was taken, -1 when not
+uniform float bkAt;     // the moment the blue pill was taken, -1 when not
+
+const float Z = 6.0;    // how deep the pills float
+const float F = 2.6;    // focal length, in half-heights
+const float HH = 0.50;  // half the length of a pill's straight part
+const float PR = 0.29;  // a pill's radius
+const float TAU = 6.2831853;
+
+float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float h21(float2 p) { float3 q = fract(float3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+
+// A glyph in a cell (f: 0 to 1 across it), its 8x15 bits with a margin round them.
+float glyphCell(float g, float2 f) {
+  float2 b = floor(float2(f.x * 10.0 - 1.0, f.y * 17.0 - 1.0));
+  if (b.x < 0.0 || b.x > 7.0 || b.y < 0.0 || b.y > 14.0) return 0.0;
+  return glyphBit(g, b);
+}
+
+// Drops of code falling down column cx, one every cyc rows: x the light of a tail at row cy, y 1 at a head.
+float2 drop(float cx, float cy, float t, float sp, float cyc, float tail) {
+  float d = mod(t * sp + h11(cx * 3.31 + 0.7) * cyc - cy, cyc);
+  if (d < tail) {
+    float k = 1.0 - d / tail;
+    return float2(k * k, d < 1.0 ? 1.0 : 0.0);
+  }
+  return float2(0.0);
+}
+
+// ---- geometry ----
+float capT(float3 ro, float3 rd, float3 pa, float3 pb, float ra) {
+  float3 ba = pb - pa;
+  float3 oa = ro - pa;
+  float baba = dot(ba, ba);
+  float bard = dot(ba, rd);
+  float baoa = dot(ba, oa);
+  float rdoa = dot(rd, oa);
+  float oaoa = dot(oa, oa);
+  float a = baba - bard * bard;
+  float b = baba * rdoa - baoa * bard;
+  float c = baba * oaoa - baoa * baoa - ra * ra * baba;
+  float h = b * b - a * c;
+  if (h >= 0.0) {
+    float t = (-b - sqrt(h)) / a;
+    float y = baoa + t * bard;
+    if (y > 0.0 && y < baba) return t;
+    float3 oc = (y <= 0.0) ? oa : ro - pb;
+    b = dot(rd, oc);
+    c = dot(oc, oc) - ra * ra;
+    h = b * b - c;
+    if (h > 0.0) return -b - sqrt(h);
+  }
+  return -1.0;
+}
+
+// A pill is two capsules: the cap (a hair wider) over the body, so a lip runs round its middle.
+float2 pillHit(float3 ro, float3 rd, float3 c, float3 a) {
+  float t1 = capT(ro, rd, c + a * HH, c - a * 0.06, PR * 1.045);
+  float t2 = capT(ro, rd, c + a * 0.12, c - a * HH, PR);
+  float t = -1.0;
+  float part = 0.0;
+  if (t1 > 0.0) { t = t1; part = 1.0; }
+  if (t2 > 0.0 && (t < 0.0 || t2 < t)) { t = t2; part = 2.0; }
+  return float2(t, part);
+}
+
+float3 pillNormal(float3 p, float3 c, float3 a, float part) {
+  float3 pa = part < 1.5 ? c + a * HH : c + a * 0.12;
+  float3 pb = part < 1.5 ? c - a * 0.06 : c - a * HH;
+  float rr = part < 1.5 ? PR * 1.045 : PR;
+  float3 ba = pb - pa;
+  float3 q = p - pa;
+  float k = clamp(dot(q, ba) / dot(ba, ba), 0.0, 1.0);
+  return (q - k * ba) / rr;
+}
+
+// ---- light ----
+// The code all around, as the pills' gloss shows it: columns of glyphs falling on a cylinder round the scene.
+float3 envCode(float3 d, float t) {
+  float u = (atan(d.x, d.z) / TAU + 0.5) * 40.0;
+  float cx = floor(u);
+  float v = -d.y / max(0.12, length(d.xz)) * 5.0;
+  float cy = floor(v);
+  float2 dr = drop(cx, cy, t, 2.0 + 5.0 * h11(cx * 7.13), 34.0 + 26.0 * h11(cx * 1.71), 6.0 + 10.0 * h11(cx * 5.9));
+  float g = floor(h21(float2(cx, cy)) * 47.99);
+  float gl = glyphCell(g, float2(fract(u), fract(v)));
+  float3 col = float3(ink.rgb) * dr.x * gl * 1.4 + float3(hot.rgb) * dr.y * gl * 2.2;
+  // the beam above
+  col += float3(0.75, 0.95, 0.85) * 1.6 * smoothstep(0.80, 0.98, d.y);
+  return col;
+}
+
+// A rectangle of light seen in a reflection: 1 inside, soft at the edges.
+float softbox(float3 p, float3 r, float3 s, float3 n, float3 ux, float3 uy, float2 hs, float soft) {
+  float dn = dot(r, n);
+  if (dn >= -0.0001) return 0.0;
+  float t = dot(s - p, n) / dn;
+  if (t <= 0.0) return 0.0;
+  float3 x = p + r * t - s;
+  float2 l = float2(dot(x, ux), dot(x, uy));
+  float2 e = smoothstep(hs, hs - soft, abs(l));
+  return e.x * e.y;
+}
+
+float3 aces(float3 x) {
+  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
+// The dark the pills float in: a beam from above with dust in it, a green haze, code falling far behind, a few drops
+// of it out of focus.
+float3 backdrop(float2 q, float t, float lit, float real) {
+  float3 col = mix(float3(0.0006, 0.0035, 0.0018), float3(0.002, 0.0025, 0.0035), real);
+  float2 hz = q - float2(0.0, -0.05);
+  col += mix(float3(0.0, 0.026, 0.011), float3(0.010, 0.013, 0.019), real) * exp(-dot(hz, hz) * 2.2);
+  // the beam: from above the screen, widening down, fading out under the pills
+  float bx = q.x - 0.03 * (1.0 - q.y);
+  float bw = 0.16 + 0.12 * (1.0 - q.y);
+  float beam = smoothstep(bw, bw * 0.15, abs(bx)) * smoothstep(-0.9, 0.6, q.y);
+  float shimmer = 0.85 + 0.15 * sin(q.y * 9.0 + t * 0.7) * sin(q.x * 13.0 - t * 0.4);
+  col += mix(float3(0.32, 0.46, 0.38), float3(0.40, 0.45, 0.52), real) * 0.10 * beam * shimmer * lit;
+  // dust turning in the beam
+  float2 dc = q * 26.0 + float2(0.0, t * 0.35);
+  float2 di = floor(dc);
+  float dh = h21(di);
+  float2 off = fract(dc) - float2(h21(di + 7.1), h21(di + 3.9));
+  float tw = 0.5 + 0.5 * sin(t * (1.0 + 2.0 * dh) + dh * 30.0);
+  col += mix(float3(0.7, 0.9, 0.75), float3(0.8, 0.85, 0.9), real) * smoothstep(0.06, 0.0, length(off)) * step(0.55, dh) * tw * beam * 0.55 * lit;
+  // code far behind: small glyphs falling in some of the columns
+  float gx = q.x * 46.0;
+  float gi = floor(gx);
+  if (real < 0.99 && h11(gi * 3.7 + 11.0) > 0.42) {
+    float gy = -q.y * 27.0;
+    float cy = floor(gy);
+    float2 dr = drop(gi, cy, t, 3.0 + 5.0 * h11(gi * 1.9), 60.0 + 40.0 * h11(gi * 2.9), 9.0 + 14.0 * h11(gi * 7.7));
+    if (dr.x > 0.0) {
+      float g = floor(h21(float2(gi, cy + floor(t * (0.5 + 2.0 * h11(gi * 4.4))))) * 47.99);
+      float gl = glyphCell(g, float2(fract(gx), fract(gy)));
+      float far = 0.5 + 0.5 * h11(gi * 6.1);
+      col += (float3(ink.rgb) * dr.x * 0.10 + float3(hot.rgb) * dr.y * 0.18) * gl * far * lit * (1.0 - real);
+    }
+  }
+  // drops of it far out of focus, drifting down, fading in and out
+  for (int k = 0; k < 2; k++) {
+    float fk = float(k);
+    float cs = 0.30 - fk * 0.09;
+    float2 bc = (q + float2(fk * 0.37, t * (0.02 + fk * 0.015))) / cs;
+    float2 bi = floor(bc);
+    float bh = h21(bi + fk * 17.0);
+    if (bh > 0.78) {
+      float rad = 0.10 + 0.20 * h21(bi + 5.0 + fk);
+      float2 ctr = float2(rad + (1.0 - 2.0 * rad) * h21(bi + 1.3), rad + (1.0 - 2.0 * rad) * h21(bi + 9.7));
+      float dd = length(fract(bc) - ctr) / rad;
+      float disc = smoothstep(1.0, 0.86, dd) * (0.4 + 0.6 * smoothstep(0.5, 0.97, dd));
+      float fade = 0.5 + 0.5 * sin(t * (0.3 + 0.4 * bh) + bh * 40.0);
+      col += float3(ink.rgb) * disc * (0.006 + 0.012 * h21(bi + 2.2)) * fade * lit * (1.0 - real);
+    }
+  }
+  return col;
+}
+
+// ---- the rabbit hole ----
+float3 tunnel(float2 q, float tau, float t) {
+  float spin = tau * 0.6 + tau * tau * 0.2;
+  float cs = cos(spin);
+  float sn = sin(spin);
+  float2 r = float2(q.x * cs - q.y * sn, q.x * sn + q.y * cs);
+  float rad = max(length(r), 0.0005);
+  float ang = atan(r.y, r.x) / TAU + 0.5;
+  float travel = tau * 5.0 + tau * tau * tau * 1.5;
+  float speed = 5.0 + 4.5 * tau * tau;
+  float3 red = float3(1.0, 0.05, 0.04);
+  float3 tint = mix(red, float3(ink.rgb), smoothstep(0.5, 1.7, tau));
+  float3 col = float3(0.0);
+  // the wall, all code: every cell lit a little, streams rushing at the camera brighter
+  float zw = F / rad;
+  float zz = zw + travel;
+  float u = (ang + zz * 0.035) * 60.0;
+  float cx = floor(u);
+  float v = zz / 0.34;
+  float cy = floor(v);
+  float2 dr = drop(cx, -cy, tau, 9.0 + 16.0 * h11(cx * 4.1), 30.0 + 30.0 * h11(cx * 2.3), 8.0 + 14.0 * h11(cx * 6.6));
+  float g = floor(h21(float2(cx, cy + floor(tau * 6.0 * h11(cx)))) * 47.99);
+  float gl = glyphCell(g, float2(fract(u), fract(v)));
+  // close to the camera the wall smears into streaks
+  float blur = clamp((1.7 - zw) * 0.55 + (speed - 6.0) * 0.045, 0.0, 1.0);
+  float lit = mix(gl, smoothstep(0.45, 0.0, abs(fract(u) - 0.5)) * 0.8, blur);
+  float fog = exp(-zw * 0.15);
+  col += tint * (0.20 + dr.x * 1.6) * lit * fog + float3(hot.rgb) * dr.y * lit * 2.2 * fog;
+  // an inner sleeve of loose streams, nearer, turning the other way
+  float zw2 = 0.55 * F / rad;
+  float zz2 = zw2 + travel * 1.15;
+  float u2 = (ang - zz2 * 0.05) * 34.0 + 0.5;
+  float cx2 = floor(u2);
+  if (h11(cx2 * 5.3 + 2.0) > 0.62) {
+    float v2 = zz2 / 0.3;
+    float cy2 = floor(v2);
+    float2 dr2 = drop(cx2 + 50.0, -cy2, tau, 14.0 + 12.0 * h11(cx2), 26.0 + 20.0 * h11(cx2 * 3.3), 6.0 + 8.0 * h11(cx2 * 1.1));
+    if (dr2.x > 0.0) {
+      float g2 = floor(h21(float2(cx2 + 50.0, cy2)) * 47.99);
+      float gl2 = glyphCell(g2, float2(fract(u2), fract(v2)));
+      float blur2 = clamp((1.2 - zw2) * 0.9 + (speed - 6.0) * 0.05, 0.0, 1.0);
+      float lit2 = mix(gl2, smoothstep(0.4, 0.0, abs(fract(u2) - 0.5)), blur2);
+      float fog2 = exp(-zw2 * 0.22);
+      col += (tint * dr2.x * 1.3 + float3(hot.rgb) * dr2.y * 2.4) * lit2 * fog2;
+    }
+  }
+  // the light at the end: a hard point, rays, and as the end nears, everything
+  float3 lc = mix(float3(1.0, 0.45, 0.35), float3(0.85, 1.0, 0.92), smoothstep(0.5, 1.7, tau));
+  float near = smoothstep(1.2, 3.5, tau);
+  float core = exp(-rad * rad * 1400.0) * 4.0 + exp(-rad * rad * 90.0) * 0.6 + exp(-rad * 5.0) * 0.12;
+  float rays = pow(0.5 + 0.5 * sin(ang * TAU * 9.0 + tau * 1.7), 6.0) * pow(0.5 + 0.5 * sin(ang * TAU * 4.0 - tau * 1.1 + 1.0), 3.0);
+  col += lc * (core * (0.5 + 2.0 * near) + rays * exp(-rad * 2.2) * 0.35 * near);
+  float grow = smoothstep(2.85, 3.55, tau);
+  col = mix(col, lc * 2.2, smoothstep(0.05 + grow * 1.3, 0.0, rad) * grow);
+  return col;
+}
+
+// ---- the scene ----
+half4 main(float2 p) {
+  float2 q = (p - 0.5 * size) / (0.5 * size.y);
+  q.y = -q.y;
+  float t = time;
+  float rk = rkAt >= 0.0 ? max(0.0, t - rkAt) : -1.0;
+  float bk = bkAt >= 0.0 ? max(0.0, t - bkAt) : -1.0;
+
+  // the light comes up when the panel opens: a beam that stutters on
+  float on = smoothstep(0.0, 0.5, t) * (t < 0.12 ? 0.5 : 1.0) * (t > 0.16 && t < 0.2 ? 0.25 : 1.0);
+
+  // déjà vu: every 11 s the picture skips twice
+  float gt = mod(t + 4.0, 11.0);
+  float glitch = (rk < 0.0 && bk < 0.0) ? (step(gt, 0.16) + step(abs(gt - 0.42), 0.07)) : 0.0;
+  if (glitch > 0.0) {
+    float band = floor(q.y * 18.0 + floor(t * 30.0));
+    q.x += (h11(band) - 0.5) * 0.08 * step(0.6, h11(band * 1.7));
+  }
+
+  float3 col = float3(0.0);
+  if (rk >= 1.0 && rk < 5.0) {
+    col = tunnel(q, rk - 1.0, t);
+  } else {
+    float bob1 = 0.05 * sin(t * 0.9);
+    float bob2 = 0.05 * sin(t * 0.8 + 2.1);
+    float3 cB = float3(pl.x * Z / F, pl.y * Z / F + bob1, Z);
+    float3 cR = float3(pl.z * Z / F, pl.w * Z / F + bob2, Z + 0.3);
+    // camera: a slow drift; for red, a dive into the pill
+    float3 ro = float3(0.16 * sin(t * 0.17), 0.08 * sin(t * 0.23 + 1.0), 0.0);
+    float3 target = float3(0.0, 0.0, Z);
+    float push = rk >= 0.0 && rk < 1.0 ? smoothstep(0.12, 0.98, rk) : 0.0;
+    push = pow(push, 2.4);
+    if (push > 0.0) {
+      ro = mix(ro, cR + float3(0.0, 0.0, -(PR + 0.06)), push);
+      target = mix(target, cR, smoothstep(0.0, 0.3, push));
+    }
+    float3 fw = normalize(target - ro);
+    float3 rt = normalize(cross(float3(0.0, 1.0, 0.0), fw));
+    float3 up = cross(fw, rt);
+    float3 rd = normalize(q.x * rt + q.y * up + F * fw);
+
+    // the pills turn slowly
+    float thB = 0.40 + 0.07 * sin(t * 0.41);
+    float phB = 0.55 + 0.30 * sin(t * 0.23 + 1.0);
+    float3 aB = normalize(float3(cos(thB) * cos(phB), sin(thB), cos(thB) * sin(phB)));
+    float thR = -0.32 + 0.07 * sin(t * 0.37 + 2.0);
+    float phR = -0.65 + 0.30 * sin(t * 0.19 + 4.0);
+    float3 aR = normalize(float3(cos(thR) * cos(phR), sin(thR), cos(thR) * sin(phR)));
+
+    // the backdrop: lit, dark in the real world, coming back with the pills
+    float real = rk >= 0.0 ? smoothstep(5.0, 5.4, rk) * (1.0 - smoothstep(8.6, 9.2, rk)) : 0.0;
+    float lit = on * (1.0 - 0.45 * real);
+    col = backdrop(q, t, lit, real);
+
+    // the red pill's heartbeat
+    float ph = fract(t / 1.5);
+    float beat = exp(-ph * ph * 300.0) + 0.6 * exp(-(ph - 0.17) * (ph - 0.17) * 300.0);
+    float redE = 0.22 + 0.55 * beat;
+    float blueE = 0.10;
+    if (rk >= 0.0 && rk < 1.0) redE += 2.5 * smoothstep(0.0, 0.25, rk);
+    if (bk >= 0.0) { blueE += 3.5 * smoothstep(0.0, 0.25, bk); redE *= 1.0 - smoothstep(0.0, 0.3, bk); }
+
+    // each pill's light in the air round it (none while the pills are gone, in the real world)
+    float vis = rk >= 5.0 ? 1.0 - smoothstep(5.0, 5.2, rk) + smoothstep(8.8, 9.6, rk) : 1.0;
+    float2 sR = float2(pl.z, pl.w + bob2 * F / Z);
+    float2 sB = float2(pl.x, pl.y + bob1 * F / Z);
+    float dR = length(q - sR);
+    float dB = length(q - sB);
+    col += float3(1.0, 0.02, 0.05) * exp(-dR * dR * 14.0) * (0.010 + 0.025 * beat + (rk >= 0.0 && rk < 1.0 ? 0.5 * smoothstep(0.0, 0.3, rk) : 0.0)) * on * vis;
+    col += float3(0.05, 0.25, 1.0) * exp(-dB * dB * 14.0) * (0.006 + (bk >= 0.0 ? 0.8 * smoothstep(0.0, 0.3, bk) : 0.0)) * on * vis;
+
+    // which pill this ray meets (none in the real world)
+    bool showPills = !(rk >= 5.0 && rk < 8.8);
+    float2 hB = float2(-1.0, 0.0);
+    float2 hR = float2(-1.0, 0.0);
+    if (showPills && (dB < 0.55 || push > 0.0)) hB = pillHit(ro, rd, cB, aB);
+    if (showPills && (dR < 0.55 || push > 0.0)) hR = pillHit(ro, rd, cR, aR);
+    bool isR = hR.x > 0.0 && (hB.x < 0.0 || hR.x < hB.x);
+    bool isB = hB.x > 0.0 && !isR;
+    if (isR || isB) {
+      float th = isR ? hR.x : hB.x;
+      float part = isR ? hR.y : hB.y;
+      float3 c = isR ? cR : cB;
+      float3 a = isR ? aR : aB;
+      float3 pos = ro + rd * th;
+      float3 n = normalize(pillNormal(pos, c, a, part));
+      float3 v = -rd;
+      float ndv = clamp(dot(n, v), 0.0, 1.0);
+      float3 base = isR ? float3(0.46, 0.0015, 0.010) : float3(0.004, 0.036, 0.46);
+      if (part > 1.5) base *= 0.86;
+      float3 deep = isR ? float3(1.0, 0.012, 0.035) : float3(0.05, 0.30, 1.0);
+      // key: the beam, from above, a little in front and to the left
+      float3 lk = normalize(float3(-0.25, 1.0, -0.45));
+      float ndl = dot(n, lk);
+      float wrap = clamp((ndl + 0.25) / 1.25, 0.0, 1.0);
+      float3 colp = base * (0.025 + 1.15 * wrap * wrap * on);
+      // gel: light coming through glows saturated at the edges, most on the side away from the beam
+      float thin = pow(1.0 - ndv, 2.2);
+      float back = clamp(-ndl * 0.6 + 0.5, 0.0, 1.0);
+      colp += deep * thin * (0.10 + 0.6 * back) * on;
+      // the code's green bouncing up from below
+      colp += float3(0.0, 0.10, 0.04) * clamp(-n.y, 0.0, 1.0) * (isR ? 0.08 : 0.3) * on;
+      // its glow from inside
+      float e = isR ? redE : blueE;
+      colp += deep * e * (0.25 + 0.75 * ndv * ndv) * 0.6;
+      // the gloss
+      float3 rr = reflect(rd, n);
+      float fres = 0.05 + 0.95 * pow(1.0 - ndv, 5.0);
+      float3 env = envCode(rr, t);
+      // the other pill, seen in this one
+      float2 o = isR ? pillHit(pos + n * 0.002, rr, cB, aB) : pillHit(pos + n * 0.002, rr, cR, aR);
+      if (o.x > 0.0) {
+        float3 od = isR ? float3(0.03, 0.10, 0.8) * (0.12 + blueE) : float3(0.8, 0.03, 0.02) * (0.12 + redE);
+        env = env * 0.5 + od * 0.08;
+      }
+      // softboxes: a long strip overhead (the crisp line along each pill), a broad dim one behind the camera,
+      // a green strip behind on the right, a pale one behind on the left
+      float3 n1 = normalize(float3(0.0, -1.0, -0.15));
+      float k1 = softbox(pos, rr, float3(0.0, 7.0, 5.0), n1, float3(1.0, 0.0, 0.0), normalize(cross(n1, float3(1.0, 0.0, 0.0))), float2(5.0, 0.26), 0.2);
+      float3 n0 = float3(0.0, 0.0, 1.0);
+      float k0 = softbox(pos, rr, float3(-0.8, 1.6, -4.0), n0, float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float2(2.2, 1.4), 1.2);
+      float3 sn2 = normalize(float3(-0.8, 0.0, -0.6));
+      float k2 = softbox(pos, rr, float3(3.4, 0.6, 9.5), sn2, float3(0.0, 1.0, 0.0), normalize(cross(sn2, float3(0.0, 1.0, 0.0))), float2(2.4, 0.35), 0.2);
+      float3 sn3 = normalize(float3(0.85, 0.1, -0.5));
+      float k3 = softbox(pos, rr, float3(-3.6, -0.8, 8.5), sn3, float3(0.0, 1.0, 0.0), normalize(cross(sn3, float3(0.0, 1.0, 0.0))), float2(1.8, 0.3), 0.25);
+      // a glint runs along each pill every few seconds
+      float gp = mod(t + (isR ? 0.35 : 0.0), 4.5);
+      float sweep = gp < 0.9 ? gp / 0.9 * 3.0 - 1.5 : 9.0;
+      float sAx = dot(pos - c, a) / (HH + PR);
+      float glint = exp(-(sAx - sweep) * (sAx - sweep) * 18.0);
+      float3 spec = env * (0.22 + fres) * 1.3
+                  + float3(1.0, 1.0, 0.97) * k1 * (0.6 + 0.4 * fres) * (1.9 + 3.0 * glint) * on
+                  + float3(0.75, 0.92, 0.85) * k0 * (0.10 + 0.5 * fres) * 0.45 * on
+                  + float3(ink.rgb) * k2 * (0.3 + fres) * 1.8 * on
+                  + float3(0.7, 1.0, 0.8) * k3 * (0.2 + fres) * 1.0 * on;
+      // the beam's hot point
+      float3 hv = normalize(lk + v);
+      spec += float3(1.0) * pow(clamp(dot(n, hv), 0.0, 1.0), 220.0) * 1.6 * on;
+      colp += spec + deep * glint * 0.08 * on;
+      // back from the real world: the pills decode in, cell by cell, out of their own colour's code
+      if (rk >= 8.8) {
+        float2 gsz = float2(size.y * 0.0072, size.y * 0.012);
+        float2 gc = floor(p / gsz);
+        float k = (rk - 8.8) / 0.8;
+        float hc = h21(gc + 3.0);
+        float gl = glyphCell(floor(h21(gc + floor(t * 12.0)) * 47.99), fract(p / gsz));
+        float3 code = mix(col, mix(deep, float3(hot.rgb), 0.45) * gl * 1.5 + col * (1.0 - gl), step(hc, k + 0.3));
+        colp = mix(code, colp, smoothstep(0.0, 0.12, k - hc));
+      }
+      col = colp;
+    }
+    // into the pill: it decodes round the camera, from the middle out, cell by cell into red code
+    if (rk >= 0.7 && rk < 1.0) {
+      float k = (rk - 0.7) / 0.3;
+      float2 gsz = float2(size.y * 0.0075, size.y * 0.0125);
+      float2 gc = floor(p / gsz);
+      float2 qc = ((gc + 0.5) * gsz - 0.5 * size) / (0.5 * size.y);
+      float gl = glyphCell(floor(h21(gc + floor(t * 10.0)) * 47.99), fract(p / gsz));
+      float front = k * 1.3;
+      float dq = length(qc) + (h21(gc + 5.0) - 0.5) * 0.12;
+      float done = step(dq, front);
+      float edge = smoothstep(0.1, 0.0, front - dq) * done;
+      float3 code = float3(1.0, 0.07, 0.05) * gl * (0.45 + 1.2 * edge) + float3(1.0, 0.9, 0.85) * gl * edge * 1.6;
+      col = mix(col, code + float3(0.04, 0.0, 0.002), done);
+    }
+  }
+
+  // red: white flash at the end of the hole, then the dark of the real world
+  if (rk >= 0.0) {
+    col = mix(col, float3(1.0), smoothstep(4.45, 4.95, rk) * (1.0 - smoothstep(5.0, 5.9, rk)));
+  }
+  // blue: the world washes out from the pill
+  if (bk >= 0.0) {
+    float rad = max(0.0, bk - 0.12) * 2.6;
+    col = mix(col, float3(0.90, 0.96, 1.0), smoothstep(rad, rad - 0.5, length(q - pl.xy)));
+  }
+  // the lens: vignette, a breath of grain
+  float vig = 1.0 - 0.45 * dot(q * float2(1.6, 0.75), q * float2(1.6, 0.75));
+  col *= clamp(vig, 0.25, 1.0);
+  col = aces(col * 1.15);
+  float grain = (h21(p + fract(t * 7.0) * 113.0) - 0.5) * 0.025;
+  col = sqrt(max(col + grain * (1.0 - col), 0.0));
+  if (glitch > 0.0) {
+    col.r = col.r * 0.6 + 0.4 * col.g;
+  }
+  return half4(half3(col), 1.0);
+}

@@ -1,0 +1,273 @@
+// Matrix Neo's home face: the desktop's digital rain, live, with the time built out of the code itself, agents
+// (red code) to hunt, ripples where a finger touches, glitches and bullet time. One pass, CRT included.
+uniform half4 ink;      // the code's green
+uniform half4 hot;      // white-hot heads
+uniform half4 bgc;      // the black
+uniform half4 alert;    // agents' red
+uniform float wdp;      // the face's width in dp
+uniform float ncols;    // near columns across the screen (the clock's grid)
+uniform float tt;       // the rain's clock: time, slowed in bullet time
+uniform float density;  // share of columns raining
+uniform float4 dg;      // the clock's digits h1 h2 m1 m2
+uniform float colon;    // 1 while the colon shows
+uniform float crow;     // the clock's top row
+uniform float cin;      // the clock decoding in, 0 to 1
+uniform float4 ag[6];   // agents: column, head row, alive (1/0), time hit (tt)
+uniform float3 rp;      // the last ripple: x, y in dp, tt it started (-1 none)
+uniform float glt;      // seconds since the last glitch (tt)
+uniform float bt;       // bullet time, 0 to 1
+uniform float dim;      // how dark the rain is kept behind text, 0 to 1
+uniform float4 pg;      // the digits before the last minute changed
+uniform float mch;      // rain clock (tt) when the minute last changed, -9 for long ago
+uniform float boot;     // seconds since home came into view: the code pours in
+
+float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float h21(float2 p) { float3 q = fract(float3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+
+// A digit's 5x7 bitmap: rows 0-3 in x (5 bits each, row 0 lowest), rows 4-6 in y.
+float2 digitRows(float d) {
+  if (d < 5.0) {
+    if (d < 1.0) return float2(714286.0, 14899.0);
+    if (d < 2.0) return float2(135310.0, 4484.0);
+    if (d < 3.0) return float2(69919.0, 14881.0);
+    if (d < 4.0) return float2(67118.0, 31812.0);
+    return float2(621634.0, 2250.0);
+  }
+  if (d < 6.0) return float2(34350.0, 32286.0);
+  if (d < 7.0) return float2(1001006.0, 6416.0);
+  if (d < 8.0) return float2(139528.0, 31778.0);
+  if (d < 9.0) return float2(476718.0, 14897.0);
+  return float2(492620.0, 14897.0);
+}
+
+// Whether the clock lights cell (col, row) of its own grid: 25 columns, 7 rows. -1 outside it.
+float clockCell(float4 dg, float col, float row) {
+  if (row < 0.0 || row > 6.0 || col < 0.0 || col > 24.0) return -1.0;
+  float d = -1.0;
+  float x = 0.0;
+  if (col < 5.0) { d = dg.x; x = col; }
+  else if (col >= 6.0 && col < 11.0) { d = dg.y; x = col - 6.0; }
+  else if (col >= 14.0 && col < 19.0) { d = dg.z; x = col - 14.0; }
+  else if (col >= 20.0) { d = dg.w; x = col - 20.0; }
+  else if (col == 12.0) return (colon > 0.5 && (row == 2.0 || row == 4.0)) ? 1.0 : 0.0;
+  else return 0.0;
+  float2 rr = digitRows(d);
+  float r = 6.0 - row;
+  float v = r < 4.0 ? rr.x : rr.y;
+  float rs = r < 4.0 ? r : r - 4.0;
+  float bits = floor(v / exp2(rs * 5.0));
+  bits = mod(bits, 32.0);
+  return mod(floor(bits / exp2(4.0 - x)), 2.0);
+}
+
+float glyphAt(float g, float2 local) {
+  float2 b = floor(local);
+  if (b.x >= 0.0 && b.x < 8.0 && b.y >= 0.0 && b.y < 15.0) {
+    float lit = glyphBit(g, b);
+    float2 f = local - b;
+    float2 e = smoothstep(float2(0.0), float2(0.14), f) * smoothstep(float2(0.0), float2(0.14), 1.0 - f);
+    return lit * (0.35 + 0.65 * e.x * e.y);
+  }
+  return 0.0;
+}
+
+// A drop's light at cell (cx, cy) of a layer: x the tail's light, y 1 at its head.
+float2 drops(float cx, float cy, float lay, float spd, float rows) {
+  float li = 0.0;
+  float head = 0.0;
+  for (int k = 0; k < 2; k++) {
+    float sd = cx * 3.17 + lay * 41.9 + float(k) * 7.13;
+    float s = spd * (0.55 + 0.9 * h11(sd));
+    float tail = 7.0 + 20.0 * h11(sd + 1.7);
+    float cyc = rows + tail + rows * (0.15 + 0.95 * h11(sd + 3.1));
+    float hp = mod(tt * s + h11(sd + 5.9) * cyc, cyc);
+    float d = hp - cy;
+    if (d >= 0.0 && d < tail) {
+      float t = 1.0 - d / tail;
+      li = max(li, t * t * (0.4 + 0.6 * t));
+      if (d < 1.0) head = 1.0;
+    }
+  }
+  return float2(li, head);
+}
+
+half4 main(float2 p0) {
+  float px = size.x / wdp;
+  float2 p = p0;
+  // A glitch tears the picture into bands, shifted sideways, for half a second.
+  float gk = glt >= 0.0 ? smoothstep(0.55, 0.0, glt) : 0.0;
+  if (gk > 0.0) {
+    float band = floor(p.y / (14.0 * px));
+    float hb = h21(float2(band, floor(tt * 24.0)));
+    if (hb > 0.62) p.x += (hb - 0.8) * 120.0 * px * gk;
+    // Déjà vu: one band repeats the one above it.
+    if (h11(band + floor(tt * 7.0)) > 0.93) p.y -= 14.0 * px;
+  }
+  // The ripple: a ring running out from the finger, bending the code.
+  float ring = 0.0;
+  if (rp.z >= 0.0) {
+    float age = tt - rp.z;
+    if (age >= 0.0 && age < 1.6) {
+      float2 c = rp.xy * px;
+      float dd = length(p - c);
+      float r = age * 520.0 * px;
+      float z = (dd - r) / (26.0 * px);
+      ring = exp(-z * z) * (1.0 - age / 1.6);
+      if (dd > 0.5) p += (p - c) / dd * ring * 14.0 * px;
+    }
+  }
+  float2 uv = p0 / size;
+  float vig = smoothstep(1.25, 0.2, length((uv - float2(0.5, 0.45)) * float2(1.0, 1.4)));
+  half3 col = bgc.rgb * (0.55 + 0.6 * vig);
+
+  // Far code: small, dim, slow.
+  {
+    float cw = size.x / ncols * 0.62;
+    float bx = cw / 10.0; float by = bx * 0.86; float rh = by * 17.0;
+    float cx = floor(p.x / cw); float cy = floor(p.y / rh);
+    if (h11(cx * 1.731 + 17.3) < density) {
+      float2 dr = drops(cx, cy, 1.0, 5.0, size.y / rh);
+      if (dr.x > 0.0) {
+        float2 cell = float2(cx, cy + 1000.0);
+        float g = floor(h21(cell * 0.913 + float2(floor(tt * (0.12 + 1.4 * h21(cell + 0.5)) + h21(cell * 1.3 + 7.0) * 9.0) * 1.37, 3.1)) * 48.0);
+        float lit = glyphAt(g, (p - float2(cx * cw, cy * rh)) / float2(bx, by) - 1.0);
+        col += ink.rgb * half(lit * dr.x * 0.38 * (1.0 - dim * 0.5)) + hot.rgb * half(dr.y * lit * 0.2);
+      }
+    }
+  }
+
+  // Near code, on the clock's grid.
+  float cw = size.x / ncols;
+  float bx = cw / 10.0; float by = bx * 0.86; float rh = by * 17.0;
+  float cx = floor(p.x / cw); float cy = floor(p.y / rh);
+  float rows = size.y / rh;
+  float2 local = (p - float2(cx * cw, cy * rh)) / float2(bx, by) - 1.0;
+  float2 cell = float2(cx, cy + 2000.0);
+  float c0 = floor((ncols - 25.0) * 0.5);
+    // The box round the clock keeps its rain faint, so the time reads.
+  bool inBox = cx >= c0 - 1.0 && cx <= c0 + 25.0 && cy >= crow - 1.0 && cy <= crow + 7.0;
+  float2 dr = h11(cx * 1.731 + 34.6) < density * 0.75 ? drops(cx, cy, 2.0, 7.0, rows) : float2(0.0);
+  float li = dr.x * (inBox ? 0.1 : 1.0) * (1.0 - dim * 0.35);
+  float head = dr.y * (inBox ? 0.15 : 1.0);
+  half3 tint = ink.rgb;
+  // Agents: red code falling, hunting; hit, a column of white fire that burns out.
+  for (int i = 0; i < 6; i++) {
+    float4 a = ag[i];
+    if (a.x == cx) {
+      float d = a.y - cy;
+      if (a.z > 0.5 && d >= 0.0 && d < 13.0) {
+        float t = 1.0 - d / 13.0;
+        li = max(li, t * (0.5 + 0.5 * t));
+        head = d < 1.0 ? 1.0 : head;
+        tint = alert.rgb;
+      } else if (a.z < 0.5 && a.w >= 0.0) {
+        float age = tt - a.w;
+        if (age >= 0.0 && age < 0.9 && d >= -1.0 && d < 13.0) {
+          float k = 1.0 - age / 0.9;
+          li = max(li, k);
+          head = max(head, k * k);
+          tint = mix(alert.rgb, hot.rgb, half(0.5 + 0.5 * k));
+        }
+      }
+    }
+  }
+  float rate = head > 0.5 ? 11.0 : 0.12 + 1.4 * h21(cell + 0.5);
+  float g = floor(h21(cell * 0.913 + float2(floor(tt * rate + h21(cell * 1.3 + 7.0) * 9.0) * 1.37, 3.1)) * 48.0);
+  float lit = glyphAt(g, local);
+  float2 q = (p - float2(cx * cw + cw * 0.5, cy * rh + rh * 0.5)) / float2(cw, rh);
+  float halo = smoothstep(0.5, 0.0, length(q));
+  if (li > 0.0) {
+    li = min(1.0, li * (h21(cell + floor(tt * 3.0)) > 0.988 ? 2.2 : 1.0));
+    half3 tailC = mix(tint * 0.5, tint, half(li));
+    col += tailC * half(lit * li) + hot.rgb * half(head * lit * 0.85) + tint * half(halo * li * (0.1 + 0.5 * head) * 0.5);
+  }
+  // The clock: each digit a solid of fine code, outlined white-hot, glowing. When the minute turns, a drop runs
+  // down every column and rewrites the old digits into the new ones; coming into view, they rain in the same way.
+  if (inBox) {
+    float2 cp = (p - float2(c0 * cw, crow * rh)) / float2(cw, rh);
+    float2 ic = floor(cp);
+    float2 fc = cp - ic;
+    float age = tt - mch;
+    float colH = h11(ic.x * 7.13 + 1.7);
+    // Where each column's drop is, in clock rows: above it the new digits, below the old.
+    float yh = (mch >= 0.0 && age < 1.4) ? (age * 1.7 - colH * 0.45) * 9.0 - 1.0 : 99.0;
+    float4 digs = cp.y < yh ? dg : pg;
+    // Coming into view: the same drop, the digits below it not there yet.
+    float yin = (cin * 1.5 - colH * 0.45) * 9.0 - 1.0;
+    float d = 99999.0;
+    for (int j = -1; j <= 1; j++) {
+      for (int i = -1; i <= 1; i++) {
+        float2 n = ic + float2(float(i), float(j));
+        if (clockCell(digs, n.x, n.y) > 0.5) {
+          float2 qq = abs(cp - n - 0.5) - 0.5;
+          float2 qs = qq * float2(cw, rh);
+          float dd = length(max(qs, float2(0.0))) + min(max(qs.x, qs.y), 0.0);
+          d = min(d, dd);
+        }
+      }
+    }
+    float shown = cp.y < yin ? 1.0 : 0.0;
+    float dpx = d;
+    if (shown > 0.0 && dpx < 26.0 * px) {
+      // Inside: fine glyphs, three to a cell each way, shimmering, a bright band sweeping down now and then.
+      float inside = 1.0 - smoothstep(-0.8 * px, 0.8 * px, dpx);
+      float2 mc = floor(cp * 3.0);
+      float2 ml = (cp * 3.0 - mc) * float2(10.0, 17.0 * 0.86) - 1.0;
+      float gm = floor(h21(mc * 0.77 + float2(floor(tt * (0.6 + 2.0 * h21(mc))), 5.0)) * 48.0);
+      float mini = glyphAt(gm, ml * float2(0.98, 1.0));
+      float sweep = exp(-pow(abs(fract(tt / 5.0) * 1.6 - 0.3 - cp.y / 7.0) * 9.0, 2.0) * 0.5);
+      float dropLit = 0.5 + 0.5 * dr.x;
+      col += ink.rgb * half(inside * (0.16 + 0.1 * sweep)) + mix(ink.rgb, hot.rgb, half(0.45 + 0.4 * sweep)) * half(inside * mini * (0.75 + 0.35 * dropLit));
+      // The outline, white-hot, and the glow round it.
+      col += hot.rgb * half(exp(-abs(dpx) / (1.1 * px)) * 0.85);
+      col += ink.rgb * half(exp(-max(dpx, 0.0) / (9.0 * px)) * 0.38);
+    }
+    // The drops that write the digits: a white head running down each column, trailing light.
+    float hy = mch >= 0.0 && age < 1.4 ? yh : yin;
+    if ((mch >= 0.0 && age < 1.4) || cin < 1.0) {
+      float dy = hy - cp.y;
+      if (dy > -0.6 && dy < 4.0 && ic.x >= 0.0 && ic.x < 25.0) {
+        float g2 = floor(h21(float2(ic.x, floor(tt * 14.0))) * 48.0);
+        float lt = glyphAt(g2, local);
+        float k = dy < 0.4 ? 1.0 : exp(-(dy - 0.4) * 1.2);
+        col += mix(ink.rgb, hot.rgb, half(k)) * half(lt * k * 0.95) + ink.rgb * half(halo * k * 0.25);
+      }
+    }
+  }
+  // The ripple's ring of light, and hit agents' shockwaves.
+  col += ink.rgb * half(ring * 0.35) + hot.rgb * half(ring * ring * 0.25);
+  for (int i = 0; i < 6; i++) {
+    float4 a = ag[i];
+    if (a.z < 0.5 && a.w >= 0.0) {
+      float age = tt - a.w;
+      if (age >= 0.0 && age < 0.7) {
+        float2 c = float2((a.x + 0.5) * cw, (a.y + 0.5) * rh);
+        float dd = length(p0 - c);
+        float r = age * 380.0 * px;
+        float z = (dd - r) / (6.0 * px);
+        float w = exp(-z * z) * (1.0 - age / 0.7);
+        col += mix(alert.rgb, hot.rgb, 0.6) * half(w);
+      }
+    }
+  }
+  // Bullet time: the world washes toward white-green, the edges smear.
+  if (bt > 0.0) {
+    float l = dot(float3(col), float3(0.3, 0.6, 0.1));
+    col = mix(col, half3(l * 0.6, l * 1.25, l * 0.75) + ink.rgb * 0.04, half(bt * 0.7));
+    col += ink.rgb * half(bt * 0.12 * smoothstep(0.35, 0.75, length(uv - 0.5)));
+  }
+  if (gk > 0.0) col.g += half(gk * 0.06 * h21(floor(p0 / (3.0 * px)) + floor(tt * 30.0)));
+  // Coming into view: black, then the code pours down from the top behind a bright front.
+  if (boot < 2.4) {
+    float front = (boot - 0.9) * size.y * 1.1;
+    float lead = exp(-abs(p0.y - front) / (10.0 * px));
+    col = p0.y < front ? col : bgc.rgb * 0.4;
+    col += ink.rgb * half(lead * 0.5 * step(0.9, boot));
+  }
+  // The tube: scanlines, vignette, a refresh band rolling down.
+  float line = mod(p0.y, 3.0) < 1.0 ? 0.86 : 1.0;
+  float band = smoothstep(0.07, 0.0, abs(fract(uv.y - tt / 9.0) - 0.5));
+  float v2 = smoothstep(0.35, 0.95, length((uv - 0.5) * float2(1.0, 1.2)));
+  col = col * half(line * (1.0 - v2 * 0.55)) + ink.rgb * half(band * 0.035);
+  return half4(col, 1.0);
+}

@@ -1,0 +1,722 @@
+panel "matrix neo drawer" {
+  // ==== MATRIX NEO: DRAWER ====
+  // Built from the matrix-neo repo's src/neo-drawer.src.owl + src/drawer.agsl by src/build.py: edit there. The stock drawer's logic
+  // (search, tabs, long-press menus, the store) in the Matrix desktop's windows: bracket corners, spaced tags, slow rain
+  // behind, every name decoding out of the code as the drawer opens. Picked by gestures.swipe-up in style.neo.toml.
+  // The app drawer: swiping up on home opens it, above the prompt bar. It's a panel like any other, so it's yours to
+  // change: ask your agent to edit it, or pick another panel in settings › gestures. .stock-drawer.owl next to it is
+  // this file as the launcher ships it, kept up to date: compare the two to see what changed in a newer launcher.
+  meta { description: "Matrix Neo's app drawer: the stock drawer in the Matrix desktop's bracket-cornered windows, names decoding out of the rain"; version: "1.0"; license: "MIT"; category: "system"; owl: 27 }
+  // The launcher's gear, as its settings buttons draw it; currentColor takes the accent.
+  asset gear = base64"PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0iY3VycmVudENvbG9yIiBkPSJNMTkuMTQsMTIuOTRjMC4wNCwtMC4zIDAuMDYsLTAuNjEgMC4wNiwtMC45NGMwLC0wLjMyIC0wLjAyLC0wLjY0IC0wLjA3LC0wLjk0bDIuMDMsLTEuNThjMC4xOCwtMC4xNCAwLjIzLC0wLjQxIDAuMTIsLTAuNjFsLTEuOTIsLTMuMzJjLTAuMTIsLTAuMjIgLTAuMzcsLTAuMjkgLTAuNTksLTAuMjJsLTIuMzksMC45NmMtMC41LC0wLjM4IC0xLjAzLC0wLjcgLTEuNjIsLTAuOTRMMTQuNCwyLjgxYy0wLjA0LC0wLjI0IC0wLjI0LC0wLjQxIC0wLjQ4LC0wLjQxaC0zLjg0Yy0wLjI0LDAgLTAuNDMsMC4xNyAtMC40NywwLjQxTDkuMjUsNS4zNUM4LjY2LDUuNTkgOC4xMiw1LjkyIDcuNjMsNi4yOUw1LjI0LDUuMzNjLTAuMjIsLTAuMDggLTAuNDcsMCAtMC41OSwwLjIyTDIuNzQsOC44N0MyLjYyLDkuMDggMi42Niw5LjM0IDIuODYsOS40OGwyLjAzLDEuNThDNC44NCwxMS4zNiA0LjgsMTEuNjkgNC44LDEyczAuMDIsMC42NCAwLjA3LDAuOTRsLTIuMDMsMS41OGMtMC4xOCwwLjE0IC0wLjIzLDAuNDEgLTAuMTIsMC42MWwxLjkyLDMuMzJjMC4xMiwwLjIyIDAuMzcsMC4yOSAwLjU5LDAuMjJsMi4zOSwtMC45NmMwLjUsMC4zOCAxLjAzLDAuNyAxLjYyLDAuOTRsMC4zNiwyLjU0YzAuMDUsMC4yNCAwLjI0LDAuNDEgMC40OCwwLjQxaDMuODRjMC4yNCwwIDAuNDQsLTAuMTcgMC40NywtMC40MWwwLjM2LC0yLjU0YzAuNTksLTAuMjQgMS4xMywtMC41NiAxLjYyLC0wLjk0bDIuMzksMC45NmMwLjIyLDAuMDggMC40NywwIDAuNTksLTAuMjJsMS45MiwtMy4zMmMwLjEyLC0wLjIyIDAuMDcsLTAuNDcgLTAuMTIsLTAuNjFMMTkuMTQsMTIuOTR6TTEyLDE1LjZjLTEuOTgsMCAtMy42LC0xLjYyIC0zLjYsLTMuNnMxLjYyLC0zLjYgMy42LC0zLjZzMy42LDEuNjIgMy42LDMuNlMxMy45OCwxNS42IDEyLDE1LjZ6Ii8+PC9zdmc+"
+  // A shopping bag with a sparkle cut out of it, the app store tile's icon; currentColor takes the tint.
+  asset bag = base64"PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjUgNiAzOCAzOCI+PHBhdGggZmlsbD0iY3VycmVudENvbG9yIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0xNyAxN3YtMmE3IDcgMCAwIDEgMTQgMHYyaC0zdi0yYTQgNCAwIDAgMC04IDB2MnpNMTIuMiAxN2gyMy42YTIuMiAyLjIgMCAwIDEgMi4yIDJsMS41IDE5LjZhMy4yIDMuMiAwIDAgMS0zLjIgMy40SDExLjdhMy4yIDMuMiAwIDAgMS0zLjItMy40TDEwIDE5YTIuMiAyLjIgMCAwIDEgMi4yLTJ6TTI0IDIzLjVxMS4xIDUuNCA2LjUgNi41cS01LjQgMS4xLTYuNSA2LjVxLTEuMS01LjQtNi41LTYuNXE1LjQtMS4xIDYuNS02LjV6Ii8+PC9zdmc+"
+  // What the drawer says, in the phone's language where it has a set, and in English where it doesn't. The action
+  // words (pin, info, ...) are appAction's, so a long-press menu names each with get(str, word).
+  strings {
+    en {
+      personal: "personal"; work: "work"; apps: "apps"; linux: "linux"; shortcuts: "shortcuts"; android: "android"
+      workApps: "work apps"; workPaused: "work apps paused"; linuxApps: "linux apps"; appStore: "app store"
+      pin: "add to home"; info: "app info"; uninstall: "uninstall"; remove: "remove"; edit: "edit"; voice: "edit by voice"; share: "share"
+      settings: "settings"; turnOn: "turn on"; pause: "pause"; installing: "installing…"; installLinux: "install linux"
+      open: "open"; ask: "ask"; askInstallLinux: "ask an agent · install linux"; askInstallAgent: "ask an agent · install one"
+      askAgent: (bin, text) => "ask ${bin}: ${text}"
+    }
+    id {
+      personal: "pribadi"; work: "kerja"; apps: "aplikasi"; linux: "linux"; shortcuts: "pintasan"; android: "android"
+      workApps: "aplikasi kerja"; workPaused: "aplikasi kerja dijeda"; linuxApps: "aplikasi linux"; appStore: "toko aplikasi"
+      pin: "tambah ke layar utama"; info: "info aplikasi"; uninstall: "uninstal"; remove: "hapus"; edit: "edit"; voice: "edit dengan suara"; share: "bagikan"
+      settings: "setelan"; turnOn: "aktifkan"; pause: "jeda"; installing: "menginstal…"; installLinux: "instal linux"
+      open: "buka"; ask: "tanya"; askInstallLinux: "tanya agen · instal linux"; askInstallAgent: "tanya agen · instal satu"
+      askAgent: (bin, text) => "tanya ${bin}: ${text}"
+    }
+    es {
+      personal: "personal"; work: "trabajo"; apps: "apps"; linux: "linux"; shortcuts: "accesos directos"; android: "android"
+      workApps: "apps de trabajo"; workPaused: "apps de trabajo en pausa"; linuxApps: "apps de linux"; appStore: "tienda de apps"
+      pin: "agregar a inicio"; info: "info de la app"; uninstall: "desinstalar"; remove: "quitar"; edit: "editar"; voice: "editar por voz"; share: "compartir"
+      settings: "configuración"; turnOn: "activar"; pause: "pausar"; installing: "instalando…"; installLinux: "instalar linux"
+      open: "abrir"; ask: "preguntar"; askInstallLinux: "preguntar a un agente · instalar linux"; askInstallAgent: "preguntar a un agente · instalar uno"
+      askAgent: (bin, text) => "preguntar a ${bin}: ${text}"
+    }
+    pt {
+      personal: "pessoal"; work: "trabalho"; apps: "apps"; linux: "linux"; shortcuts: "atalhos"; android: "android"
+      workApps: "apps de trabalho"; workPaused: "apps de trabalho pausados"; linuxApps: "apps linux"; appStore: "loja de apps"
+      pin: "adicionar à tela inicial"; info: "informações do app"; uninstall: "desinstalar"; remove: "remover"; edit: "editar"; voice: "editar por voz"; share: "compartilhar"
+      settings: "configurações"; turnOn: "ativar"; pause: "pausar"; installing: "instalando…"; installLinux: "instalar linux"
+      open: "abrir"; ask: "perguntar"; askInstallLinux: "perguntar a um agente · instalar linux"; askInstallAgent: "perguntar a um agente · instalar um"
+      askAgent: (bin, text) => "perguntar ao ${bin}: ${text}"
+    }
+    de {
+      personal: "persönlich"; work: "arbeit"; apps: "apps"; linux: "linux"; shortcuts: "verknüpfungen"; android: "android"
+      workApps: "arbeits-apps"; workPaused: "arbeits-apps pausiert"; linuxApps: "linux-apps"; appStore: "app-store"
+      pin: "zum startbildschirm hinzufügen"; info: "app-info"; uninstall: "deinstallieren"; remove: "entfernen"; edit: "bearbeiten"; voice: "per sprache bearbeiten"; share: "teilen"
+      settings: "einstellungen"; turnOn: "aktivieren"; pause: "pausieren"; installing: "wird installiert…"; installLinux: "linux installieren"
+      open: "öffnen"; ask: "fragen"; askInstallLinux: "einen agenten fragen · linux installieren"; askInstallAgent: "einen agenten fragen · einen installieren"
+      askAgent: (bin, text) => "${bin} fragen: ${text}"
+    }
+    zh {
+      personal: "个人"; work: "工作"; apps: "应用"; linux: "linux"; shortcuts: "快捷方式"; android: "android"
+      workApps: "工作应用"; workPaused: "工作应用已暂停"; linuxApps: "linux 应用"; appStore: "应用商店"
+      pin: "添加到主屏幕"; info: "应用信息"; uninstall: "卸载"; remove: "移除"; edit: "编辑"; voice: "语音编辑"; share: "分享"
+      settings: "设置"; turnOn: "开启"; pause: "暂停"; installing: "正在安装…"; installLinux: "安装 linux"
+      open: "打开"; ask: "提问"; askInstallLinux: "问智能体 · 安装 linux"; askInstallAgent: "问智能体 · 先装一个"
+      askAgent: (bin, text) => "问 ${bin}：${text}"
+    }
+    ru {
+      personal: "личные"; work: "рабочие"; apps: "приложения"; linux: "linux"; shortcuts: "ярлыки"; android: "android"
+      workApps: "рабочие приложения"; workPaused: "рабочие приложения приостановлены"; linuxApps: "приложения linux"; appStore: "магазин приложений"
+      pin: "добавить на главный экран"; info: "о приложении"; uninstall: "удалить"; remove: "убрать"; edit: "изменить"; voice: "изменить голосом"; share: "поделиться"
+      settings: "настройки"; turnOn: "включить"; pause: "приостановить"; installing: "установка…"; installLinux: "установить linux"
+      open: "открыть"; ask: "спросить"; askInstallLinux: "спросить агента · установить linux"; askInstallAgent: "спросить агента · установить агента"
+      askAgent: (bin, text) => "спросить ${bin}: ${text}"
+    }
+    ja {
+      personal: "個人用"; work: "仕事用"; apps: "アプリ"; linux: "linux"; shortcuts: "ショートカット"; android: "android"
+      workApps: "仕事用アプリ"; workPaused: "仕事用アプリは一時停止中"; linuxApps: "linux アプリ"; appStore: "アプリストア"
+      pin: "ホームに追加"; info: "アプリ情報"; uninstall: "アンインストール"; remove: "削除"; edit: "編集"; voice: "音声で編集"; share: "共有"
+      settings: "設定"; turnOn: "オンにする"; pause: "一時停止"; installing: "インストール中…"; installLinux: "linux をインストール"
+      open: "開く"; ask: "聞く"; askInstallLinux: "エージェントに聞く · linux をインストール"; askInstallAgent: "エージェントに聞く · まずインストール"
+      askAgent: (bin, text) => "${bin} に聞く：${text}"
+    }
+    uk {
+      personal: "особисті"; work: "робочі"; apps: "додатки"; linux: "linux"; shortcuts: "ярлики"; android: "android"
+      workApps: "робочі додатки"; workPaused: "робочі додатки призупинено"; linuxApps: "додатки linux"; appStore: "магазин додатків"
+      pin: "додати на головний екран"; info: "про додаток"; uninstall: "видалити"; remove: "прибрати"; edit: "змінити"; voice: "змінити голосом"; share: "поділитися"
+      settings: "налаштування"; turnOn: "увімкнути"; pause: "призупинити"; installing: "встановлення…"; installLinux: "встановити linux"
+      open: "відкрити"; ask: "запитати"; askInstallLinux: "запитати агента · встановити linux"; askInstallAgent: "запитати агента · встановити агента"
+      askAgent: (bin, text) => "запитати ${bin}: ${text}"
+    }
+    fr {
+      personal: "perso"; work: "pro"; apps: "applis"; linux: "linux"; shortcuts: "raccourcis"; android: "android"
+      workApps: "applis pro"; workPaused: "applis pro en pause"; linuxApps: "applis linux"; appStore: "boutique d’applis"
+      pin: "ajouter à l’accueil"; info: "infos sur l’appli"; uninstall: "désinstaller"; remove: "retirer"; edit: "modifier"; voice: "modifier à la voix"; share: "partager"
+      settings: "paramètres"; turnOn: "activer"; pause: "mettre en pause"; installing: "installation…"; installLinux: "installer linux"
+      open: "ouvrir"; ask: "demander"; askInstallLinux: "demander à un agent · installer linux"; askInstallAgent: "demander à un agent · en installer un"
+      askAgent: (bin, text) => "demander à ${bin} : ${text}"
+    }
+    tr {
+      personal: "kişisel"; work: "iş"; apps: "uygulamalar"; linux: "linux"; shortcuts: "kısayollar"; android: "android"
+      workApps: "iş uygulamaları"; workPaused: "iş uygulamaları duraklatıldı"; linuxApps: "linux uygulamaları"; appStore: "uygulama mağazası"
+      pin: "ana ekrana ekle"; info: "uygulama bilgileri"; uninstall: "yüklemeyi kaldır"; remove: "kaldır"; edit: "düzenle"; voice: "sesle düzenle"; share: "paylaş"
+      settings: "ayarlar"; turnOn: "etkinleştir"; pause: "duraklat"; installing: "yükleniyor…"; installLinux: "linux’u yükle"
+      open: "aç"; ask: "sor"; askInstallLinux: "bir ajana sor · linux’u yükle"; askInstallAgent: "bir ajana sor · önce ajan yükle"
+      // Not "${bin}’a sor": the suffix follows the name's vowels.
+      askAgent: (bin, text) => "${bin} ile sor: ${text}"
+    }
+    it {
+      personal: "personali"; work: "lavoro"; apps: "app"; linux: "linux"; shortcuts: "scorciatoie"; android: "android"
+      workApps: "app di lavoro"; workPaused: "app di lavoro in pausa"; linuxApps: "app linux"; appStore: "store delle app"
+      pin: "aggiungi alla schermata home"; info: "informazioni app"; uninstall: "disinstalla"; remove: "rimuovi"; edit: "modifica"; voice: "modifica con la voce"; share: "condividi"
+      settings: "impostazioni"; turnOn: "attiva"; pause: "metti in pausa"; installing: "installazione…"; installLinux: "installa linux"
+      open: "apri"; ask: "chiedi"; askInstallLinux: "chiedi a un agente · installa linux"; askInstallAgent: "chiedi a un agente · installane uno"
+      askAgent: (bin, text) => "chiedi a ${bin}: ${text}"
+    }
+    vi {
+      personal: "cá nhân"; work: "công việc"; apps: "ứng dụng"; linux: "linux"; shortcuts: "lối tắt"; android: "android"
+      workApps: "ứng dụng công việc"; workPaused: "ứng dụng công việc đã tạm dừng"; linuxApps: "ứng dụng linux"; appStore: "cửa hàng ứng dụng"
+      pin: "thêm vào màn hình chính"; info: "thông tin ứng dụng"; uninstall: "gỡ cài đặt"; remove: "gỡ"; edit: "chỉnh sửa"; voice: "chỉnh sửa bằng giọng nói"; share: "chia sẻ"
+      settings: "cài đặt"; turnOn: "bật"; pause: "tạm dừng"; installing: "đang cài đặt…"; installLinux: "cài đặt linux"
+      open: "mở"; ask: "hỏi"; askInstallLinux: "hỏi tác nhân · cài đặt linux"; askInstallAgent: "hỏi tác nhân · cài một tác nhân"
+      askAgent: (bin, text) => "hỏi ${bin}: ${text}"
+    }
+    ar {
+      personal: "شخصي"; work: "العمل"; apps: "التطبيقات"; linux: "linux"; shortcuts: "الاختصارات"; android: "android"
+      workApps: "تطبيقات العمل"; workPaused: "تطبيقات العمل متوقفة مؤقتا"; linuxApps: "تطبيقات linux"; appStore: "متجر التطبيقات"
+      pin: "إضافة إلى الشاشة الرئيسية"; info: "معلومات التطبيق"; uninstall: "إلغاء التثبيت"; remove: "إزالة"; edit: "تعديل"; voice: "تعديل بالصوت"; share: "مشاركة"
+      settings: "الإعدادات"; turnOn: "تفعيل"; pause: "إيقاف مؤقت"; installing: "جارٍ التثبيت…"; installLinux: "تثبيت linux"
+      open: "فتح"; ask: "اسأل"; askInstallLinux: "اسأل وكيلا · ثبّت linux"; askInstallAgent: "اسأل وكيلا · ثبّت واحدا"
+      askAgent: (bin, text) => "اسأل ${bin}: ${text}"
+    }
+    fa {
+      personal: "شخصی"; work: "کاری"; apps: "برنامه‌ها"; linux: "linux"; shortcuts: "میان‌برها"; android: "android"
+      workApps: "برنامه‌های کاری"; workPaused: "برنامه‌های کاری در مکث"; linuxApps: "برنامه‌های linux"; appStore: "فروشگاه برنامه"
+      pin: "افزودن به صفحه اصلی"; info: "اطلاعات برنامه"; uninstall: "حذف نصب"; remove: "برداشتن"; edit: "ویرایش"; voice: "ویرایش با صدا"; share: "هم‌رسانی"
+      settings: "تنظیمات"; turnOn: "روشن کردن"; pause: "مکث"; installing: "در حال نصب…"; installLinux: "نصب linux"
+      open: "باز کردن"; ask: "پرسیدن"; askInstallLinux: "از عامل بپرسید · نصب linux"; askInstallAgent: "از عامل بپرسید · نصب یک عامل"
+      askAgent: (bin, text) => "از ${bin} بپرسید: ${text}"
+    }
+  }
+  // The rain behind moves slowly; the names decode in the first second.
+  fps: dec < 1 ? 60 : 20
+  asset hud = base64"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"
+  source d = android.drawer
+  source ag = android.agents
+  state menu = ""
+  state menuShortcuts = null
+  state tab = "personal"
+  state pick = null
+  // How far the names have decoded since the drawer opened, 0 to 1; time starts over at each opening.
+  state dec = 0
+  state lastT = 0
+
+  let cols = max(1, floor(((screenWidth ?? 400) - 24) / 76))
+  let typed = trim(query)
+  let searching = typed != ""
+  let mine = d.apps.filter(a => (tab == "work") == (a.profile == "work"))
+  let sections = tab == "work" ? [
+      {id: "shortcuts", title: str.shortcuts, apps: mine.filter(a => a.kind == "shortcut")},
+      {id: "work", title: d.work.paused ? str.workPaused : str.workApps, apps: mine.filter(a => a.kind == "android"), work: true}
+    ] : [
+      {id: "apps", title: str.apps, apps: flatten([len(d.apps) > 0 ? [{store: true, key: "store"}] : [], mine.filter(a => a.kind == "owl")])},
+      {id: "linux", title: str.linux, apps: mine.filter(a => a.kind == "linux"), linux: true},
+      {id: "shortcuts", title: str.shortcuts, apps: mine.filter(a => a.kind == "shortcut")},
+      {id: "android", title: str.android, apps: mine.filter(a => a.kind == "android")}
+    ]
+  let rows = flatten(sections.filter(s => len(s.apps) > 0 || s.work || (s.linux && !linux)).map(s => flatten([
+      [{key: "h:" + s.id, title: s.linux && !linux ? str.linuxApps : s.title, work: s.work, offer: s.linux && !linux, n: len(s.apps.filter(a => a.store != true))}],
+      chunk(s.apps, cols).map((cells, r) => {key: s.id + ":" + r, cells: cells})
+    ])))
+  let hits = searching ? rank(d.apps, typed) : []
+  let hitRows = chunk(hits, cols).map((cells, r) => {key: "q:" + r, start: r * cols, cells: cells})
+  let opens = len(hits) > 0 && strongMatch(hits[0], typed)
+  let chosen = pick ?? (opens ? 0 : -1)
+  let agent = ag.default
+  // The code a name is made of before it decodes: the rain's own glyphs.
+  let kana = ["ｱ", "ｲ", "ｳ", "ｴ", "ｵ", "ｶ", "ｷ", "ｸ", "ｹ", "ｺ", "ｻ", "ｼ", "ｽ", "ｾ", "ｿ", "ﾀ", "ﾁ", "ﾂ", "ﾃ", "ﾄ", "0", "1", "7", "Z"]
+  let hotc = mix(foreground, #ffffff, 0.35)
+
+  onKey: {
+    if searching {
+      pick = clamp(chosen + (value == "up" || value == "tab" ? 1 : -1), -1, len(hits) - 1)
+    }
+  }
+  on typed { pick = null }
+  every frame {
+    if time < lastT {
+      dec = 0
+    }
+    lastT = time
+    if dec < 1 { dec = min(1, dec + dt / 0.9) }
+  }
+
+  opacity: 0.97
+  enter: searching ? (chosen >= 0 ? "▸ " + str.open : "⏎ " + str.ask) : ""
+  onSubmit: {
+    if searching {
+      if chosen >= 0 {
+        open(hits[chosen].key)
+      } else if !linux {
+        launcher("linux")
+      } else {
+        ask(value)
+      }
+    }
+  }
+
+  // An icon's window: a dark cell, its outline in the code's green, white brackets at two corners.
+  component Brackets(on) {
+    Canvas {
+      size: 52
+      rect(0, 0, 52, 52, fill: alpha(accent, on ? 0.16 : 0.05))
+      rect(0, 0, 52, 52, stroke: alpha(accent, on ? 0.95 : 0.28), width: 1)
+      path([[0, 9], [0, 0], [9, 0]], stroke: on ? hotc : alpha(hotc, 0.8), width: 2.2)
+      path([[43, 52], [52, 52], [52, 43]], stroke: on ? hotc : alpha(hotc, 0.8), width: 2.2)
+    }
+  }
+
+  component AppIcon(a, picked) {
+    Box {
+      size: 52
+      align: topEnd
+      Box {
+        size: 52
+        align: center
+        Brackets { on: picked }
+        if a.hasIcon {
+          Image { src: a.mask; size: 32; tint: accent; label: a.label }
+        } else {
+          Text { text: a.initials; font: hud; fontSize: 18; color: accent }
+        }
+      }
+      if a.dot {
+        Box { size: 9; offset: [-3, 3]; background: hotc; border: 1.5; borderColor: background }
+      }
+    }
+  }
+
+  // A name as it decodes: the letters arrive left to right, the rest still code, each cell on its own beat.
+  component Name(n, seed, picked) {
+    let s = lower(n)
+    let k = floor((dec * 1.7 - hash(seed) * 0.6) * len(s))
+    Text {
+      text: dec >= 1 ? s : join(range(min(len(s), 18)).map(i => i < k ? sub(s, i, i + 1) : kana[floor(hash(seed, i, floor(dec * 24)) * 24)]), "")
+      font: hud
+      fontSize: 12
+      color: picked ? hotc : (dec >= 1 ? foreground : accent)
+      align: center
+      maxLines: 2
+      minLines: 2
+      fill: width
+    }
+  }
+
+  component Cell(a, picked) {
+    Column {
+      weight: 1
+      align: center
+      gap: 6
+      padding: [4, 10]
+      opacity: a.paused ? 0.4 : 1
+      onTap: open(a.key)
+      onLongPress: {
+        haptic()
+        menuShortcuts = null
+        menu = a.key
+        menuShortcuts = shortcuts(a.key)
+      }
+      AppIcon { a: a; picked: picked }
+      Name { n: a.name; seed: a.key; picked: picked }
+      Popup {
+        visible: menu == a.key && menuShortcuts != null
+        position: above
+        onDismiss: menu = ""
+        width: 210
+        gap: 0
+        background: background
+        Column {
+          fill: width
+          gap: 0
+          border: 1
+          borderColor: accent
+          Text { text: "▸ " + lower(a.name); font: hud; fontSize: 12; letterSpacing: 2; color: accent; padding: [12, 8]; maxLines: 1 }
+          Spacer { height: 1; fill: width; background: alpha(accent, 0.4) }
+          for s in menuShortcuts key s.key {
+            Row {
+              fill: width
+              align: center
+              gap: 10
+              padding: [12, 6]
+              onTap: { menu = ""; open(s.key) }
+              Image { src: s.icon; size: 22; tint: accent; label: s.name }
+              Text { text: s.name; font: hud; weight: 1; maxLines: 1 }
+              Text { text: "[+]"; font: hud; color: accent; onTap: { menu = ""; appAction("pin", s.key) } }
+            }
+          }
+          Spacer { visible: len(menuShortcuts) > 0; height: 1; fill: width; background: alpha(accent, 0.25) }
+          for w in a.actions {
+            Text { text: "> " + get(str, w, w); font: hud; fontSize: 14; fill: width; padding: [12, 11]; onTap: { menu = ""; appAction(w, a.key) } }
+          }
+        }
+      }
+    }
+  }
+
+  component StoreCell() {
+    Column {
+      weight: 1
+      align: center
+      gap: 6
+      padding: [4, 10]
+      onTap: launcher("store:apps")
+      Box {
+        size: 52
+        align: center
+        Brackets { on: false }
+        Image { src: bag; size: 30; tint: accent; label: str.appStore }
+      }
+      Name { n: str.appStore; seed: "store"; picked: false }
+    }
+  }
+
+  // The window round it all, as the desktop's: glow, line, brackets, the tag cut into the top edge.
+  component Frame(tag, right) {
+    Canvas {
+      fill: true
+      let tw = len(tag) * 10.4 + 26
+      let rw = len(right) * 7.4 + 26
+      rect(0, 0, width, height, stroke: alpha(accent, 0.06), width: 7)
+      rect(0, 0, width, height, stroke: alpha(accent, 0.12), width: 3.5)
+      rect(0, 0, width, height, stroke: alpha(accent, 0.8), width: 1.3)
+      path([[0, 16], [0, 0], [16, 0]], stroke: hotc, width: 3.2)
+      path([[width - 16, 0], [width, 0], [width, 16]], stroke: hotc, width: 3.2)
+      path([[0, height - 16], [0, height], [16, height]], stroke: hotc, width: 3.2)
+      path([[width - 16, height], [width, height], [width, height - 16]], stroke: hotc, width: 3.2)
+      rect(14, -9, tw - 14, 18, fill: background)
+      rect(width - rw - 4, -9, rw - 10, 18, fill: background)
+      text(tag, 22, 0, size: 12.5, color: foreground, font: hud, letterSpacing: 3.5)
+      text(right, width - 22, 0, size: 11.5, color: accent, font: hud, align: "end", letterSpacing: 1.5)
+    }
+  }
+
+  Box {
+    fill: true
+    Shader {
+      fill: true
+      fallback: background
+      uniforms: { ink: accent, bgc: background, wdp: screenWidth ?? 400, tt: time }
+      code: """
+// The films' code glyphs, mirrored: 48 of them, 8x15 bits, 3 rows of 8 bits a float.
+float glyphRows(float g, float rg) {
+  if (g < 24.0) {
+    if (g < 12.0) {
+      if (g < 6.0) {
+        if (g < 3.0) {
+          if (g < 1.0) {
+            return rg < 2.0 ? (rg < 1.0 ? 1310720.0 : 1184276.0) : (rg < 3.0 ? 2171426.0 : (rg < 4.0 ? 4268321.0 : 16449.0));
+          } else {
+            if (g < 2.0) {
+              return rg < 2.0 ? (rg < 1.0 ? 6291456.0 : 1560.0) : (rg < 3.0 ? 399456.0 : (rg < 4.0 ? 6291456.0 : 1560.0));
+            } else {
+              return rg < 2.0 ? (rg < 1.0 ? 4210688.0 : 4604224.0) : (rg < 3.0 ? 4223048.0 : (rg < 4.0 ? 4210752.0 : 16192.0));
+            }
+          }
+        } else {
+          if (g < 4.0) {
+            return rg < 2.0 ? (rg < 1.0 ? 526344.0 : 4276607.0) : (rg < 3.0 ? 4342081.0 : (rg < 4.0 ? 263170.0 : 12296.0));
+          } else {
+            if (g < 5.0) {
+              return rg < 2.0 ? (rg < 1.0 ? 2097152.0 : 4262160.0) : (rg < 3.0 ? 135713.0 : (rg < 4.0 ? 525314.0 : 24592.0));
+            } else {
+              return rg < 2.0 ? (rg < 1.0 ? 1052688.0 : 16650256.0) : (rg < 3.0 ? 1052688.0 : (rg < 4.0 ? 2105360.0 : 32832.0));
+            }
+          }
+        }
+      } else {
+        if (g < 9.0) {
+          if (g < 7.0) {
+            return rg < 2.0 ? (rg < 1.0 ? 16515072.0 : 2105376.0) : (rg < 3.0 ? 2162208.0 : (rg < 4.0 ? 2105376.0 : 7200.0));
+          } else {
+            if (g < 8.0) {
+              return rg < 2.0 ? (rg < 1.0 ? 0.0 : 252.0) : (rg < 3.0 ? 0.0 : (rg < 4.0 ? 0.0 : 65024.0));
+            } else {
+              return rg < 2.0 ? (rg < 1.0 ? 2236962.0 : 2293538.0) : (rg < 3.0 ? 2236962.0 : (rg < 4.0 ? 525348.0 : 8208.0));
+            }
+          }
+        } else {
+          if (g < 10.0) {
+            return rg < 2.0 ? (rg < 1.0 ? 4292352.0 : 4276545.0) : (rg < 3.0 ? 131649.0 : (rg < 4.0 ? 263170.0 : 2101256.0));
+          } else {
+            if (g < 11.0) {
+              return rg < 2.0 ? (rg < 1.0 ? 9511168.0 : 2771281.0) : (rg < 3.0 ? 262690.0 : (rg < 4.0 ? 526340.0 : 8208.0));
+            } else {
+              return rg < 2.0 ? (rg < 1.0 ? 263172.0 : 818948.0) : (rg < 3.0 ? 1317900.0 : (rg < 4.0 ? 4465700.0 : 1606724.0));
+            }
+          }
+        }
+      }
+    } else {
+      if (g < 18.0) {
+        if (g < 15.0) {
+          if (g < 13.0) {
+            return rg < 2.0 ? (rg < 1.0 ? 4342272.0 : 4342338.0) : (rg < 3.0 ? 4342338.0 : (rg < 4.0 ? 525316.0 : 6295560.0));
+          } else {
+            if (g < 14.0) {
+              return rg < 2.0 ? (rg < 1.0 ? 130816.0 : 1184257.0) : (rg < 3.0 ? 1053716.0 : (rg < 4.0 ? 2105360.0 : 32832.0));
+            } else {
+              return rg < 2.0 ? (rg < 1.0 ? 1052688.0 : 1113616.0) : (rg < 3.0 ? 5526544.0 : (rg < 4.0 ? 9589332.0 : 6295698.0));
+            }
+          }
+        } else {
+          if (g < 16.0) {
+            return rg < 2.0 ? (rg < 1.0 ? 8257536.0 : 0.0) : (rg < 3.0 ? 526591.0 : (rg < 4.0 ? 1052680.0 : 4202512.0));
+          } else {
+            if (g < 17.0) {
+              return rg < 2.0 ? (rg < 1.0 ? 0.0 : 65919.0) : (rg < 3.0 ? 2376194.0 : (rg < 4.0 ? 528408.0 : 1028.0));
+            } else {
+              return rg < 2.0 ? (rg < 1.0 ? 2105344.0 : 4472608.0) : (rg < 3.0 ? 8930372.0 : (rg < 4.0 ? 1050632.0 : 4202512.0));
+            }
+          }
+        }
+      } else {
+        if (g < 21.0) {
+          if (g < 19.0) {
+            return rg < 2.0 ? (rg < 1.0 ? 131584.0 : 1319938.0) : (rg < 3.0 ? 788492.0 : (rg < 4.0 ? 2101522.0 : 16416.0));
+          } else {
+            if (g < 20.0) {
+              return rg < 2.0 ? (rg < 1.0 ? 8323072.0 : 526344.0) : (rg < 3.0 ? 526344.0 : (rg < 4.0 ? 526344.0 : 65288.0));
+            } else {
+              return rg < 2.0 ? (rg < 1.0 ? 1052688.0 : 1118591.0) : (rg < 3.0 ? 1118481.0 : (rg < 4.0 ? 2171169.0 : 40002.0));
+            }
+          }
+        } else {
+          if (g < 22.0) {
+            return rg < 2.0 ? (rg < 1.0 ? 1052688.0 : 1110046.0) : (rg < 3.0 ? 2035728.0 : (rg < 4.0 ? 526584.0 : 526344.0));
+          } else {
+            if (g < 23.0) {
+              return rg < 2.0 ? (rg < 1.0 ? 1052672.0 : 1052688.0) : (rg < 3.0 ? 2368544.0 : (rg < 4.0 ? 4276770.0 : 49535.0));
+            } else {
+              return rg < 2.0 ? (rg < 1.0 ? 16515072.0 : 263172.0) : (rg < 3.0 ? 263172.0 : (rg < 4.0 ? 263172.0 : 65028.0));
+            }
+          }
+        }
+      }
+    }
+  } else {
+    if (g < 36.0) {
+      if (g < 30.0) {
+        if (g < 27.0) {
+          if (g < 25.0) {
+            return rg < 2.0 ? (rg < 1.0 ? 31744.0 : 196096.0) : (rg < 3.0 ? 262658.0 : (rg < 4.0 ? 526340.0 : 4202512.0));
+          } else {
+            if (g < 26.0) {
+              return rg < 2.0 ? (rg < 1.0 ? 2105344.0 : 14760231.0) : (rg < 3.0 ? 2368034.0 : (rg < 4.0 ? 2105384.0 : 7968.0));
+            } else {
+              return rg < 2.0 ? (rg < 1.0 ? 526344.0 : 131455.0) : (rg < 3.0 ? 788484.0 : (rg < 4.0 ? 4729114.0 : 526344.0));
+            }
+          }
+        } else {
+          if (g < 28.0) {
+            return rg < 2.0 ? (rg < 1.0 ? 8257536.0 : 262658.0) : (rg < 3.0 ? 788484.0 : (rg < 4.0 ? 2232852.0 : 33089.0));
+          } else {
+            if (g < 29.0) {
+              return rg < 2.0 ? (rg < 1.0 ? 1052688.0 : 2171167.0) : (rg < 3.0 ? 4870689.0 : (rg < 4.0 ? 263174.0 : 6295560.0));
+            } else {
+              return rg < 2.0 ? (rg < 1.0 ? 98048.0 : 1188353.0) : (rg < 3.0 ? 263178.0 : (rg < 4.0 ? 1116426.0 : 16416.0));
+            }
+          }
+        }
+      } else {
+        if (g < 33.0) {
+          if (g < 31.0) {
+            return rg < 2.0 ? (rg < 1.0 ? 0.0 : 2625552.0) : (rg < 3.0 ? 4473896.0 : (rg < 4.0 ? 164482.0 : 257.0));
+          } else {
+            if (g < 32.0) {
+              return rg < 2.0 ? (rg < 1.0 ? 98048.0 : 65793.0) : (rg < 3.0 ? 131711.0 : (rg < 4.0 ? 525316.0 : 24592.0));
+            } else {
+              return rg < 2.0 ? (rg < 1.0 ? 2235392.0 : 4276545.0) : (rg < 3.0 ? 4276545.0 : (rg < 4.0 ? 4276545.0 : 7202.0));
+            }
+          }
+        } else {
+          if (g < 34.0) {
+            return rg < 2.0 ? (rg < 1.0 ? 538624.0 : 526344.0) : (rg < 3.0 ? 526344.0 : (rg < 4.0 ? 526344.0 : 2056.0));
+          } else {
+            if (g < 35.0) {
+              return rg < 2.0 ? (rg < 1.0 ? 2235392.0 : 4276545.0) : (rg < 3.0 ? 1573890.0 : (rg < 4.0 ? 4210720.0 : 32576.0));
+            } else {
+              return rg < 2.0 ? (rg < 1.0 ? 2235392.0 : 82241.0) : (rg < 3.0 ? 138242.0 : (rg < 4.0 ? 4276481.0 : 7202.0));
+            }
+          }
+        }
+      }
+    } else {
+      if (g < 42.0) {
+        if (g < 39.0) {
+          if (g < 37.0) {
+            return rg < 2.0 ? (rg < 1.0 ? 196864.0 : 328963.0) : (rg < 3.0 ? 1116425.0 : (rg < 4.0 ? 8331537.0 : 257.0));
+          } else {
+            if (g < 38.0) {
+              return rg < 2.0 ? (rg < 1.0 ? 4226560.0 : 4210752.0) : (rg < 3.0 ? 4285276.0 : (rg < 4.0 ? 4260097.0 : 7202.0));
+            } else {
+              return rg < 2.0 ? (rg < 1.0 ? 98048.0 : 262658.0) : (rg < 3.0 ? 525316.0 : (rg < 4.0 ? 1050632.0 : 4112.0));
+            }
+          }
+        } else {
+          if (g < 40.0) {
+            return rg < 2.0 ? (rg < 1.0 ? 2235392.0 : 4276545.0) : (rg < 3.0 ? 2235426.0 : (rg < 4.0 ? 4276545.0 : 7202.0));
+          } else {
+            if (g < 41.0) {
+              return rg < 2.0 ? (rg < 1.0 ? 2235392.0 : 4276545.0) : (rg < 3.0 ? 2310465.0 : (rg < 4.0 ? 4260125.0 : 7202.0));
+            } else {
+              return rg < 2.0 ? (rg < 1.0 ? 163584.0 : 263170.0) : (rg < 3.0 ? 1050632.0 : (rg < 4.0 ? 2105360.0 : 32576.0));
+            }
+          }
+        }
+      } else {
+        if (g < 45.0) {
+          if (g < 43.0) {
+            return rg < 2.0 ? (rg < 1.0 ? 0.0 : 1572864.0) : (rg < 3.0 ? 24.0 : (rg < 4.0 ? 1572864.0 : 24.0));
+          } else {
+            if (g < 44.0) {
+              return rg < 2.0 ? (rg < 1.0 ? 0.0 : 0.0) : (rg < 3.0 ? 32256.0 : (rg < 4.0 ? 8257536.0 : 0.0));
+            } else {
+              return rg < 2.0 ? (rg < 1.0 ? 2771200.0 : 2759708.0) : (rg < 3.0 ? 73.0 : (rg < 4.0 ? 0.0 : 0.0));
+            }
+          }
+        } else {
+          if (g < 46.0) {
+            return rg < 2.0 ? (rg < 1.0 ? 0.0 : 524288.0) : (rg < 3.0 ? 526344.0 : (rg < 4.0 ? 526463.0 : 2056.0));
+          } else {
+            if (g < 47.0) {
+              return rg < 2.0 ? (rg < 1.0 ? 0.0 : 65536.0) : (rg < 3.0 ? 3147782.0 : (rg < 4.0 ? 536640.0 : 262.0));
+            } else {
+              return rg < 2.0 ? (rg < 1.0 ? 0.0 : 4194304.0) : (rg < 3.0 ? 395312.0 : (rg < 4.0 ? 525825.0 : 16432.0));
+            }
+          }
+        }
+      }
+    }
+  }
+}
+// Whether bit b (column 0-7, row 0-14) of glyph g is lit.
+float glyphBit(float g, float2 b) {
+  float rg = floor(b.y / 3.0);
+  float v = glyphRows(g, rg);
+  float r = b.y - rg * 3.0;
+  float byte = mod(floor(v / (r < 1.0 ? 1.0 : (r < 2.0 ? 256.0 : 65536.0))), 256.0);
+  return mod(floor(byte / floor(exp2(b.x) + 0.5)), 2.0);
+}
+// The drawer's backdrop: the far rain only, slow and dim, so the icons stay readable; a glow along the top and
+// the tube's scanlines.
+uniform half4 ink;
+uniform half4 bgc;
+uniform float wdp;
+uniform float tt;
+
+float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float h21(float2 p) { float3 q = fract(float3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+
+half4 main(float2 p) {
+  float px = size.x / wdp;
+  float2 uv = p / size;
+  half3 col = bgc.rgb;
+  float cw = 11.0 * px;
+  float bx = cw / 10.0; float by = bx * 0.86; float rh = by * 17.0;
+  float cx = floor(p.x / cw); float cy = floor(p.y / rh);
+  if (h11(cx * 1.731 + 5.0) < 0.55) {
+    float rows = size.y / rh;
+    float sd = cx * 3.17 + 2.0;
+    float s = 3.0 * (0.55 + 0.9 * h11(sd));
+    float tail = 9.0 + 20.0 * h11(sd + 1.7);
+    float cyc = rows + tail + rows * (0.2 + 0.9 * h11(sd + 3.1));
+    float d = mod(tt * s + h11(sd + 5.9) * cyc, cyc) - cy;
+    if (d >= 0.0 && d < tail) {
+      float t = 1.0 - d / tail;
+      float2 cell = float2(cx, cy);
+      float g = floor(h21(cell * 0.913 + float2(floor(tt * (0.1 + h21(cell))) * 1.37, 3.1)) * 48.0);
+      float2 local = (p - float2(cx * cw, cy * rh)) / float2(bx, by) - 1.0;
+      float2 b = floor(local);
+      float lit = 0.0;
+      if (b.x >= 0.0 && b.x < 8.0 && b.y >= 0.0 && b.y < 15.0) lit = glyphBit(g, b);
+      col += ink.rgb * half(lit * t * t * 0.16 + (d < 1.0 ? lit * 0.14 : 0.0));
+    }
+  }
+  col += ink.rgb * half(0.06 * exp(-uv.y * 9.0));
+  float line = mod(p.y, 3.0) < 1.0 ? 0.88 : 1.0;
+  col *= half(line);
+  return half4(col, 1.0);
+}
+"""
+    }
+    Column {
+      fill: true
+      gap: 0
+      padding: [10, 12, 10, 6]
+      // The HUD line: tabs, the count, settings.
+      Row {
+        align: center
+        padding: [4, 0, 0, 12]
+        gap: 8
+        Text { text: "▚"; fontSize: 14; color: accent }
+        Text { text: searching ? "TRACE" : (dec >= 1 ? "CONSTRUCT" : join(range(9).map(i => i < floor(dec * 11) ? sub("CONSTRUCT", i, i + 1) : kana[floor(hash(i, floor(dec * 30)) * 24)]), "")); font: hud; fontSize: 15; letterSpacing: 4; color: foreground; maxLines: 1 }
+        for t in d.work != null && !searching ? ["personal", "work"] : [] {
+          Text { text: tab == t ? "[" + upper(get(str, t)) + "]" : upper(get(str, t)); font: hud; fontSize: 12; letterSpacing: 1.5; color: tab == t ? accent : muted; padding: [4, 10]; onTap: tab = t }
+        }
+        Spacer { weight: 1 }
+        Box {
+          size: 38
+          align: center
+          border: 1
+          borderColor: alpha(accent, 0.5)
+          background: alpha(accent, 0.06)
+          onTap: launcher("settings")
+          Image { src: gear; size: 20; tint: accent; label: str.settings }
+          Box { visible: d.updates > 0; align: topEnd; size: 38; padding: 5; Box { size: 7; background: red } }
+        }
+      }
+      Box {
+        weight: 1
+        fill: width
+        Frame {
+          tag: searching ? "T R A C E" : "A P P S"
+          right: searching ? "${len(hits)} FOUND" : "${len(d.apps)} PROGRAMS"
+        }
+        Column {
+          fill: true
+          gap: 0
+          padding: [2, 14, 2, 4]
+          Column {
+            visible: !searching
+            lazy: true
+            weight: 1
+            fill: width
+            gap: 0
+            for row, ri in rows key row.key {
+              if row.title != null {
+                Row {
+                  // Opening, each row rains down into place after the one above it.
+                  opacity: clamp(dec * 2.6 - ri * 0.16, 0, 1)
+                  offset: [0, -(1 - clamp(dec * 2.6 - ri * 0.16, 0, 1)) * 42]
+                  fill: width
+                  gap: 8
+                  align: center
+                  padding: [10, 12, 10, 6]
+                  Text { text: "┌ " + upper(row.title); font: hud; fontSize: 12; letterSpacing: 2.5; color: accent; maxLines: 1 }
+                  Spacer { height: 1; weight: 1; background: alpha(accent, 0.22) }
+                  Text { text: pad(row.n ?? 0, 3, "0") + " ┐"; font: hud; fontSize: 11; color: muted; visible: row.offer != true && row.work != true }
+                  Text { text: "[" + (d.work.paused ? str.turnOn : str.pause) + "]"; font: hud; visible: row.work == true; color: accent; onTap: workApps("toggle") }
+                  Text { text: "[" + (d.linux == "installing" ? str.installing : str.installLinux) + "]"; font: hud; visible: row.offer == true; color: accent; onTap: launcher("linux") }
+                }
+              } else {
+                Row {
+                  opacity: clamp(dec * 2.6 - ri * 0.16, 0, 1)
+                  offset: [0, -(1 - clamp(dec * 2.6 - ri * 0.16, 0, 1)) * 42]
+                  fill: width
+                  gap: 0
+                  for a in row.cells {
+                    if a.store == true {
+                      StoreCell { }
+                    } else {
+                      Cell { a: a; picked: false }
+                    }
+                  }
+                  for s in range(0, cols - len(row.cells)) { Spacer { weight: 1 } }
+                }
+              }
+            }
+          }
+          Column {
+            visible: searching
+            lazy: true
+            reverse: true
+            weight: 1
+            fill: width
+            gap: 0
+            for row in hitRows key row.key {
+              Row {
+                fill: width
+                gap: 0
+                for a, i in row.cells { Cell { a: a; picked: row.start + i == chosen } }
+                for s in range(0, cols - len(row.cells)) { Spacer { weight: 1 } }
+              }
+            }
+          }
+          Row {
+            visible: searching
+            fill: width
+            gap: 6
+            padding: [12, 10]
+            border: 1
+            borderColor: chosen == -1 ? accent : alpha(accent, 0.2)
+            background: chosen == -1 ? alpha(accent, 0.1) : transparent
+            onTap: {
+              if !linux {
+                launcher("linux")
+              } else if agent == null {
+                launcher("agents")
+              } else {
+                ask(typed)
+              }
+            }
+            Text { text: ">"; font: hud; color: chosen == -1 ? accent : muted }
+            Text {
+              text: !linux ? str.askInstallLinux : agent == null ? str.askInstallAgent : str.askAgent(agent.bin, typed)
+              font: hud
+              color: chosen == -1 ? foreground : muted
+              maxLines: 1
+              weight: 1
+            }
+          }
+        }
+        // The scan that opens the window: a bright line running down it, the code settling behind.
+        if dec < 1 {
+          Canvas {
+            fill: true
+            let y = dec * height * 1.15
+            rect(0, y - 40, width, 40, fill: linear(0, y - 40, 0, y, [alpha(accent, 0), alpha(accent, 0.14)]))
+            line(0, y, width, y, stroke: hotc, width: 1.6)
+          }
+        }
+      }
+    }
+  }
+}

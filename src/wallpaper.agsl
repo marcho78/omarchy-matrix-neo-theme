@@ -1,0 +1,105 @@
+// Matrix Neo's wallpaper: the desktop's digital rain falling onto a floor of light, a grid running to a horizon
+// that glows. A still (time is fixed), 1.5 screens wide so it slides with home's pages.
+uniform half4 ink;
+uniform half4 hot;
+uniform half4 bgc;
+uniform float wdp;
+uniform float glyph;
+uniform float density;
+uniform float tt;
+
+float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float h21(float2 p) { float3 q = fract(float3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+
+float3 layer(float2 p, float cw, float lay, float spd, float dens, float rows) {
+  float bx = cw / 10.0;
+  float by = bx * 0.86;
+  float rh = by * 17.0;
+  float cx = floor(p.x / cw);
+  float cy = floor(p.y / rh);
+  if (h11(cx * 1.731 + lay * 17.3) > dens) return float3(0.0);
+  float li = 0.0;
+  float head = 0.0;
+  for (int k = 0; k < 2; k++) {
+    float sd = cx * 3.17 + lay * 41.9 + float(k) * 7.13;
+    float s = spd * (0.55 + 0.9 * h11(sd));
+    float tail = 7.0 + 20.0 * h11(sd + 1.7);
+    float cyc = rows + tail + rows * (0.15 + 0.95 * h11(sd + 3.1));
+    float hp = mod(tt * s + h11(sd + 5.9) * cyc, cyc);
+    float d = hp - cy;
+    if (d >= 0.0 && d < tail) {
+      float t = 1.0 - d / tail;
+      li = max(li, t * t * (0.4 + 0.6 * t));
+      if (d < 1.0) head = 1.0;
+    }
+  }
+  if (li <= 0.0) return float3(0.0);
+  float2 cell = float2(cx, cy + lay * 1000.0);
+  float g = floor(h21(cell * 0.913 + float2(3.7, 3.1)) * 48.0);
+  float2 local = (p - float2(cx * cw, cy * rh)) / float2(bx, by) - float2(1.0, 1.0);
+  float2 b = floor(local);
+  float lit = 0.0;
+  if (b.x >= 0.0 && b.x < 8.0 && b.y >= 0.0 && b.y < 15.0) {
+    lit = glyphBit(g, b);
+    float2 f = local - b;
+    float2 e = smoothstep(float2(0.0), float2(0.14), f) * smoothstep(float2(0.0), float2(0.14), 1.0 - f);
+    lit *= 0.35 + 0.65 * e.x * e.y;
+  }
+  float2 q = (p - float2(cx * cw + cw * 0.5, cy * rh + rh * 0.5)) / float2(cw, rh);
+  float halo = smoothstep(0.5, 0.0, length(q));
+  return float3(lit * li, head * lit, halo * li * (0.1 + 0.5 * head));
+}
+
+half4 main(float2 p) {
+  float px = size.x / wdp;
+  float2 uv = p / size;
+  float hz = 0.78;                     // the horizon, a share of the height
+  float3 c = float3(bgc.rgb);
+  // The sky: rain, dimmer where home's tiles sit (the middle), brighter at the sides and near the horizon.
+  float sky = 1.0 - smoothstep(hz - 0.002, hz + 0.002, uv.y);
+  if (sky > 0.0) {
+    float rows = size.y * hz / (glyph * px * 0.086 * 17.0);
+    float3 far = layer(p, glyph * 0.6 * px, 1.0, 7.0, density, rows * 1.6);
+    float3 mid = layer(p + float2(37.0 * px, 0.0), glyph * 0.8 * px, 3.0, 7.0, density * 0.6, rows * 1.2);
+    float3 near = layer(p, glyph * px, 2.0, 7.0, density * 0.5, rows);
+    float side = 0.45 + 0.55 * smoothstep(0.08, 0.42, abs(uv.x - 0.5));
+    float fadeTop = smoothstep(0.0, 0.18, uv.y);
+    float k = side * (0.55 + 0.45 * fadeTop);
+    c += float3(ink.rgb) * (far.x * 0.22 + far.z * 0.08) * k;
+    c += float3(ink.rgb) * (mid.x * 0.35 + mid.z * 0.12) * k + float3(hot.rgb) * mid.y * 0.18 * k;
+    c += float3(ink.rgb) * (near.x * 0.7 + near.z * 0.3) * k + float3(hot.rgb) * near.y * 0.7 * k;
+  }
+  // The horizon's glow.
+  float dh = uv.y - hz;
+  c += float3(ink.rgb) * 0.55 * exp(-abs(dh) * size.y / (60.0 * px));
+  c += float3(hot.rgb) * 0.5 * exp(-abs(dh) * size.y / (5.0 * px)) * smoothstep(0.5, 0.0, abs(uv.x - 0.5));
+  // The floor: a grid in perspective, its lines thinning to the horizon, the rain's light on it.
+  if (dh > 0.0) {
+    float depth = 0.05 / dh;                     // distance into the floor
+    float fx = (uv.x - 0.5) * depth * 7.0;
+    float fz = depth * 2.2;
+    // Line width in floor units for about 1.6 screen pixels: grows with depth, so lines stay thin.
+    float pxF = depth / (dh * size.y);
+    float wx = pxF * 7.0 * 1.6;
+    float wz = pxF * 2.2 * 1.6 * depth / 0.05 * 0.05 / dh * dh;
+    float gx = abs(fract(fx) - 0.5) * 2.0;
+    float gz = abs(fract(fz) - 0.5) * 2.0;
+    float lx = smoothstep(1.0 - wx * 2.0 - 0.002, 1.0, gx);
+    float lz = smoothstep(1.0 - (2.2 * depth * depth / 0.05) / size.y * 3.2 - 0.002, 1.0, gz);
+    float line = max(lx, lz);
+    float fade = exp(-depth * 0.35);
+    c += float3(ink.rgb) * line * 0.85 * fade;
+    // The rain mirrored in the floor, smeared and dim.
+    float2 rp = float2(p.x, (hz - dh * 0.6) * size.y);
+    float rows = size.y * hz / (glyph * px * 0.086 * 17.0);
+    float3 refl = layer(rp, glyph * px, 2.0, 7.0, density * 0.5, rows);
+    c += float3(ink.rgb) * (refl.x * 0.25 + refl.z * 0.25) * exp(-dh * 9.0);
+    c *= 0.7 + 0.3 * smoothstep(1.0, 0.85, uv.y);
+  }
+  // The tube: scanlines and a vignette.
+  float line = mod(p.y, 3.0 * px / 2.6) < px / 2.6 ? 0.88 : 1.0;
+  float2 v = (uv - float2(0.5, 0.5)) * float2(0.8, 1.15);
+  float vig = smoothstep(0.95, 0.3, length(v));
+  c *= line * (0.45 + 0.55 * vig);
+  return half4(half3(c), 1.0);
+}

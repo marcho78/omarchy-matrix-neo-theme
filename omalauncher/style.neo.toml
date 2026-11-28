@@ -1,0 +1,46 @@
+# Matrix Neo: the whole launcher in the Matrix desktop's look. `neo` switches it on and off
+# (see the matrix-neo repo's README.md); what you change in the Style menu while it's on is kept here.
+
+version = 1
+theme = "matrix-neo"
+background = "1-matrix-neo.jpg"
+font = "Share Tech Mono"
+
+[home]
+# Home opens on the Neo face, just left of your first page of tiles.
+home-page = 0
+
+[widgets]
+opacity = 0.74
+frost = true
+border-width = 1
+border = "accent"
+border-focused = "#d4ffd9"
+
+[screens]
+border-width = 1
+
+[keybar]
+border-width = 1
+
+[icons]
+monochrome = true
+
+[corners]
+scale = 0
+
+[status-bar]
+framed = true
+opacity = 0.85
+border = "accent"
+border-width = 1
+
+[navigation-bar]
+framed = true
+opacity = 0.85
+border = "accent"
+border-width = 1
+
+[gestures]
+swipe-up = "matrix-neo-drawer.owl"
+swipe-down = "matrix-neo-choice.owl"

@@ -1,0 +1,915 @@
+face "matrix neo" {
+  // ==== MATRIX NEO: HOME FACE ====
+  // Built from the matrix-neo repo's src/neo-face.src.owl + src/face.agsl + src/glyphs.agsl by src/build.py: edit there.
+  // The Matrix desktop's look (rain, bracket-cornered glowing windows with spaced tags, CRT, the HUD bar) as the
+  // home page. The time is built out of the rain's own cells. Red code is an agent: tap it to purge it, and the
+  // hunt begins (3 lives, combos, bullet time at x5, best kept). A tap on plain code sends a ripple through it.
+  meta { description: "Matrix Neo: digital rain with the time built from the code, a fastfetch window, a dock and an agent hunt"; version: "1.0"; license: "MIT"; category: "fun"; owl: 27 }
+  page: 0
+  edge: true
+  statusBar: false
+  fps: modes.saver ? 20 : (hunt || bt > 0 ? 60 : 30)
+
+  asset hud = base64"{HUDFONT}"
+  asset sPurge = base64"{SND_purge}"
+  asset sCombo = base64"{SND_combo}"
+  asset sBullet = base64"{SND_bullet}"
+
+  source now = clock every 1s
+  source bat = android.battery
+  source sys = android.system every 10s
+  source dev = android.device
+  source d = android.drawer
+  source modes = android.modes
+  source media = android.media
+  source notes = android.notifications
+  source alarm = android.alarm
+  source wx = http("https://wttr.in/?format=j1") every 30m json
+  source pk = cmd("pacman -Qq | wc -l") every 30m optional
+  source netS = android.network every 2s
+  source pw = android.power every 2s
+  // OPERATOR (workspace 5): the chat with ECHO, written by /usr/local/bin/neo-operator (Claude on this phone).
+  source chatF = file("~/.local/share/matrix-neo/chat.json") json optional
+  source opSt = file("~/.local/share/matrix-neo/status") optional
+  // The file watcher can miss a replaced file, so while OPERATOR shows, the chat is also read every 2 s.
+  source chatP = cmd(ws == 5 ? "cat ~/.local/share/matrix-neo/chat.json 2>/dev/null || echo '[]'" : "echo '[]'") every 2s json optional
+  source opP = cmd(ws == 5 ? "cat ~/.local/share/matrix-neo/status 2>/dev/null || echo idle" : "echo idle") every 2s optional
+  // btop's numbers (workspace 2 only): total cpu, cores, processes, then the busiest, as the Matrix desktop reads them.
+  source topS = cmd(ws != 2 ? "echo" : """
+    snap() { for f in /proc/[0-9]*/stat; do read -r l < "$f" 2>/dev/null && echo "$l"; done; }
+    a=$(snap); sleep 0.5; b=$(snap)
+    { echo "$a"; echo ===; echo "$b"; } | awk -v hz="$(getconf CLK_TCK)" -v n="$(nproc)" -v pg="$(getconf PAGESIZE)" '
+      $0 == "===" { second = 1; next }
+      {
+        p = length($0); while (p > 0 && substr($0, p, 1) != ")") p--
+        o = index($0, "(")
+        pid = $1; name = substr($0, o + 1, p - o - 1)
+        split(substr($0, p + 2), r, " ")
+        t = r[12] + r[13]
+        if (!second) { t0[pid] = t; next }
+        if (!(pid in t0)) next
+        d = t - t0[pid]; tot += d; cnt++
+        c[pid] = d; nm[pid] = name; rss[pid] = r[22] * pg
+      }
+      END {
+        s = hz * 0.5 * n
+        printf "%.1f %d %d", tot * 100 / s, n, cnt; print ""
+        for (k = 0; k < 9; k++) {
+          best = ""
+          for (q in c) if (best == "" || c[q] > c[best] || (c[q] == c[best] && rss[q] > rss[best])) best = q
+          if (best == "") break
+          printf "%d %.1f %d %s", best, c[best] * 100 / s, rss[best], nm[best]; print ""
+          delete c[best]
+        }
+      }'
+  """) every 2s
+
+  // ---- the game ----
+  // Agents: six slots, each {c: column, y: head row, v: rows a second, on: 1 alive / 0 gone, k: rain time it was hit}.
+  state ag = [{c: 0, y: 0, v: 0, on: 0, k: -9}, {c: 0, y: 0, v: 0, on: 0, k: -9}, {c: 0, y: 0, v: 0, on: 0, k: -9}, {c: 0, y: 0, v: 0, on: 0, k: -9}, {c: 0, y: 0, v: 0, on: 0, k: -9}, {c: 0, y: 0, v: 0, on: 0, k: -9}]
+  state hunt = false
+  state score = 0
+  state lives = 3
+  state combo = 0
+  state best = 0 persist
+  state purged = 0 persist
+  state lastKill = -9
+  state lastTap = -9
+  state nextAt = 4
+  state btUntil = -9
+  state failAt = -99
+  state glitchAt = -99
+  state nextGlitch = 18
+  state ripple = [0, 0, -1]
+  state flash = ""
+  state flashAt = -99
+  // The rain's clock runs slow in bullet time: rt = time - lag.
+  state lag = 0
+  state lastT = 0
+  state bootT = 0
+  state bt = 0
+  // The operator's line: which message, and when it started typing.
+  state msg = 0
+  state msgAt = 0
+  // The minute's digits before it last changed, and when (rain time): the clock rewrites itself from one to the other.
+  state pgD = [0, 0, 0, 0]
+  state mch = -9
+  state snd = true persist
+  // The workspace on show, as Omarchy's: 1 NEO, 2 BTOP, 3 SIGNAL, 4 HUNT; and when it opened.
+  state ws = 1
+  state wsAt = -9
+  // The newest answer types itself out from opSeen (the face's time) until it's all there.
+  state opSeen = -99
+  // What's being typed in the chat screen, and the message sent but not yet in the chat file.
+  state draft = ""
+  state pend = ""
+  state typing = false
+  state down = 0
+  state up = 0
+
+  // White-hot: a drop's head, the brackets.
+  let hotc = mix(foreground, #ffffff, 0.35)
+
+  // ---- the grid ----
+  let W = tileWidth ?? 411
+  let H = tileHeight ?? 891
+  let top = screenTop ?? 24
+  let bottom = screenInset ?? 24
+  // Near columns: the clock is 25 wide, so an odd count centers it.
+  let ncols = 25 + 2 * max(0, round((W / 15 - 25) / 2))
+  let cw = W / ncols
+  let rh = cw * 1.462
+  let nrows = H / rh
+  // The clock's top row, under the HUD bar and the NEO window's tag.
+  let crow = ceil((top + 36 + 34) / rh)
+  let winTop = crow * rh - 26
+  let winH = 7 * rh + 26 + 62
+  let rt = time - lag
+  let boot = time - bootT
+  let digits = now == null ? null : [floor(num(fmtTime(now, "HH")) / 10), num(fmtTime(now, "HH")) % 10, floor(num(fmtTime(now, "mm")) / 10), num(fmtTime(now, "mm")) % 10]
+  // The windows arrive once the code has poured in.
+  let winA = min(clamp((boot - 1.7) / 0.7, 0, 1), wsAt > time ? 1 : clamp((time - wsAt) / 0.45, 0, 1))
+  let tl = lines(topS ?? "")
+  let tw = words(tl[0] ?? "")
+  let cpuNow = num(tw[0])
+  let procs = drop(tl, 1).map(l => words(l)).map(w => {pid: w[0], cpu: num(w[1]), mem: num(w[2]), name: join(drop(w, 3), " ")}).take(7)
+  let cpuHist = history(cpuNow, 48)
+  let graphMax = max(10, reduce(cpuHist, (a, v) => max(a, v ?? 0), 0) * 1.25)
+  let wsNames = ["NEO", "BTOP", "SIGNAL", "HUNT", "OPERATOR"]
+  let chatA = chatF == null || chatF == "" ? [] : chatF
+  let chatB = chatP == null || chatP == "" ? [] : chatP
+  let chatAll = len(chatB) > len(chatA) || (len(chatB) == len(chatA) && len(chatB) > 0 && chatB[len(chatB) - 1].at > chatA[len(chatA) - 1].at) ? chatB : chatA
+  let chat = drop(chatAll, max(0, len(chatAll) - 12))
+  let thinking = trim(opSt ?? "") == "thinking" || trim(opP ?? "") == "thinking" || pend != ""
+  let lastOp = len(chat) > 0 && chat[len(chat) - 1].r == "op" ? chat[len(chat) - 1].t : ""
+  let feed = (notes.items ?? []).take(5)
+
+  // ---- what the windows say ----
+  let mem = sys.memory
+  let disk = sys.storage
+  let memPct = mem ? round(mem.used / mem.total * 100) : null
+  let us = contains(sys.locale ?? "", "US")
+  let cur = wx.current_condition[0]
+  let temp = cur ? (us ? "${cur.temp_F}°F" : "${cur.temp_C}°C") : null
+  let host = lower(replace(dev.model ?? "phone", " ", "-"))
+  let kernel = split(sys.kernel ?? "", "-")[0]
+  let dock = d.apps.filter(a => a.kind == "android" && a.profile == null).sortBy(a => -(a.score ?? 0)).take(6)
+  let construct = d.apps.find(a => a.kind == "owl" && contains(lower(a.name), "omarchy"))
+  let msgs = [
+    "battery ${bat.level ?? "…"}%" + (bat.charging ? ", charging. the signal is strong." : ". the signal is clean."),
+    alarm.set ? "next alarm ${fmtTime(alarm.time, "EEE HH:mm")}. i'll pull you out then." : "no alarm set. nobody's coming to wake you.",
+    (notes.count ?? 0) > 0 ? "${notes.count} messages knocking. latest from ${notes.items[0].app}." : "no messages. the line is quiet.",
+    media.playing ? "now playing: ${media.title} · ${media.artist}" : "uptime ${fmtDuration(sys.uptime ?? 0)}. you never log off.",
+    "memory ${memPct ?? "…"}% in use. the construct holds.",
+    "red code is an agent. tap it before it finds you.",
+    temp != null ? "outside: ${temp}, ${lower(cur.weatherDesc[0].value)}. in here: rain." : "outside is a rumour. in here: rain."
+  ]
+  let opLine = msgs[msg % len(msgs)]
+
+  on netS {
+    if old != null && value.rx >= old.rx && value.uptime > old.uptime {
+      down = (value.rx - old.rx) / (value.uptime - old.uptime)
+      up = (value.tx - old.tx) / (value.uptime - old.uptime)
+    }
+  }
+  // A new workspace: the picture tears, the windows decode in; HUNT starts a hunt at once.
+  on ws {
+    wsAt = time
+    glitchAt = time - lag
+    if value == 4 && !hunt {
+      hunt = true
+      score = 0
+      lives = 3
+      combo = 0
+      lastTap = time
+      nextAt = time + 0.6
+    }
+  }
+
+  // The sent message is in the chat file: stop showing it as pending.
+  on chatAll {
+    if pend != "" && len(value) > 0 && any(value, m => m.r == "you" && m.t == pend) { pend = "" }
+  }
+
+  on lastOp {
+    if value != "" {
+      opSeen = time
+      typing = true
+    }
+  }
+
+  on digits {
+    if old != null {
+      pgD = old
+      mch = time - lag
+    }
+  }
+
+  // Back on screen after a while (the clock restarted): build up again, the clock decoding in.
+  every frame {
+    if time < lastT || lastT == 0 {
+      lag = 0
+      bootT = time
+      nextAt = time + 3
+      btUntil = -9
+      glitchAt = -99
+      nextGlitch = time + 14
+      lastKill = -9
+      msgAt = time
+      // Every moment kept from the old clock would point into the future: forget them all.
+      wsAt = -9
+      mch = -9
+      failAt = -99
+      flashAt = -99
+      lastTap = time
+      ripple = [0, 0, -1]
+      ag = ag.map(a => merge(a, {on: 0, k: -9}))
+      if hunt { hunt = false }
+    }
+    lastT = time
+    if typing && (time - opSeen) * 48 > len(lastOp) + 2 { typing = false }
+    let w = time < btUntil ? 0.28 : 1
+    let nb = time < btUntil ? min(1, (btUntil - time) * 3, (time - (btUntil - 3.5)) * 4) : 0
+    if nb != bt { bt = nb }
+    if w < 1 { lag = lag + dt * (1 - w) }
+    // Agents fall; one that gets to the bottom got away. States only change while one is out.
+    let alive = len(ag.filter(a => a.on == 1)) > 0
+    let fell = alive ? ag.filter(a => a.on == 1 && a.y + a.v * dt * w > nrows + 1) : []
+    if alive {
+      ag = ag.map(a => a.on == 1 ? (a.y + a.v * dt * w > nrows + 1 ? merge(a, {on: 0, k: -9}) : merge(a, {y: a.y + a.v * dt * w})) : a)
+    }
+    if len(fell) > 0 {
+      glitchAt = rt
+      if hunt {
+        lives = lives - len(fell)
+        combo = 0
+        flash = "TRACE LOST · -1"
+        flashAt = time
+        if lives <= 0 {
+          hunt = false
+          failAt = time
+          if score > best { best = score }
+          flash = score >= best && score > 0 ? "NEW BEST · ${score}" : "CONNECTION LOST"
+          ag = ag.map(a => merge(a, {on: 0, k: -9}))
+          nextAt = time + 4
+        }
+      }
+    }
+    // A new agent: now and then while nobody plays, faster and faster in a hunt.
+    if time > nextAt && time - failAt > 3 {
+      let free = indexOf(ag.map(a => a.on), 0)
+      if free >= 0 {
+        let lvl = min(1, score / 6000)
+        ag = set(ag, free, {c: random(ncols), y: -1, v: hunt ? 5.5 + 9 * lvl + random() * 3 : 4 + random() * 2, on: 1, k: -9})
+      }
+      nextAt = time + (hunt ? max(0.45, 1.9 - 1.4 * min(1, score / 6000)) * (0.7 + random() * 0.6) : 6 + random() * 6)
+    }
+    // A glitch on its own, every half minute or so.
+    if time > nextGlitch {
+      glitchAt = rt
+      nextGlitch = time + 22 + random() * 16
+    }
+    // The hunt stands down after 20 quiet seconds, banking the score.
+    if hunt && time - lastTap > 20 {
+      hunt = false
+      if score > best { best = score }
+      flash = "STAND DOWN · ${score}"
+      flashAt = time
+    }
+    // The operator types the next message every 11 seconds.
+    if time - msgAt > 11 {
+      msg = msg + 1
+      msgAt = time
+    }
+  }
+
+  // A window of the Matrix desktop: a glowing frame with white brackets at its corners and its tag in the top edge.
+  component Frame(tag, glow = 1, right = "") {
+    Canvas {
+      fill: true
+      let tw = len(tag) * 10.6 + 22
+      // The glow, then the line, broken where the tag sits.
+      rect(0, 0, width, height, stroke: alpha(accent, 0.07 * glow), width: 7)
+      rect(0, 0, width, height, stroke: alpha(accent, 0.14 * glow), width: 3.5)
+      line(0, 0, 14, 0, stroke: alpha(accent, 0.85), width: 1.4)
+      line(tw, 0, width - (right != "" ? len(right) * 8.2 + 28 : 0), 0, stroke: alpha(accent, 0.85), width: 1.4)
+      if right != "" { line(width - 14, 0, width, 0, stroke: alpha(accent, 0.85), width: 1.4) }
+      line(0, 0, 0, height, stroke: alpha(accent, 0.85), width: 1.4)
+      line(width, 0, width, height, stroke: alpha(accent, 0.85), width: 1.4)
+      line(0, height, width, height, stroke: alpha(accent, 0.85), width: 1.4)
+      // The brackets: white-hot, thick, 12 dp each way from every corner.
+      path([[0, 13], [0, 0], [13, 0]], stroke: hotc, width: 3.2)
+      path([[width - 13, 0], [width, 0], [width, 13]], stroke: hotc, width: 3.2)
+      path([[0, height - 13], [0, height], [13, height]], stroke: hotc, width: 3.2)
+      path([[width - 13, height], [width, height], [width, height - 13]], stroke: hotc, width: 3.2)
+      // The tag cuts the top line, as a window title does in the desktop.
+      rect(12, -9, tw - 12, 18, fill: background)
+      if right != "" { rect(width - len(right) * 8.2 - 30, -9, len(right) * 8.2 + 18, 18, fill: background) }
+      text(tag, 20, 0, size: 12.5, color: foreground, font: hud, letterSpacing: 4.5)
+      if right != "" { text(right, width - 20, 0, size: 11.5, color: accent, font: hud, align: "end", letterSpacing: 1.5) }
+    }
+  }
+
+  component Key(k, v, tint = accent) {
+    Row {
+      gap: 0
+      fill: width
+      Text { text: k; width: 74; font: hud; fontSize: 13; color: tint; maxLines: 1 }
+      Text { text: v ?? "…"; font: hud; fontSize: 13; color: foreground; maxLines: 1; weight: 1 }
+    }
+  }
+
+  // A meter as fastfetch's bars: blocks of the code's green, red when it's nearly full.
+  component Bar(k, used, total, label) {
+    let pct = total ? used / total : 0
+    Row {
+      gap: 0
+      fill: width
+      align: center
+      Text { text: k; width: 74; font: hud; fontSize: 13; color: accent; maxLines: 1 }
+      Canvas {
+        width: 92
+        height: 10
+        for i in range(12) {
+          rect(i * 7.6, 1, 5.6, 8, fill: i < round(pct * 12) ? (pct > 0.9 ? red : (i > 8 ? yellow : accent)) : alpha(accent, 0.13))
+        }
+      }
+      Text { text: label ?? "…"; font: hud; fontSize: 12.5; color: foreground; maxLines: 1; weight: 1; padding: [8, 0, 0, 0] }
+    }
+  }
+
+  // The conversation, newest at the bottom; ECHO's newest answer types itself out.
+  component ChatLog() {
+    Column {
+      weight: 1
+      fill: width
+      lazy: true
+      reverse: true
+      gap: 10
+      if thinking {
+        Text { text: "echo ▸ " + join(range(10).map(i => ["ｱ", "ｶ", "ﾀ", "0", "1", "ｼ", "ﾂ", "Z"][floor(hash(i, floor(time * 12)) * 8)]), ""); font: hud; fontSize: 13; color: accent }
+      }
+      if pend != "" {
+        Column {
+          fill: width
+          gap: 2
+          Text { text: "YOU"; font: hud; fontSize: 10.5; letterSpacing: 2.5; color: muted; align: "end" }
+          Text { text: pend; font: hud; fontSize: 14; color: foreground; align: "end" }
+        }
+      }
+      for m, i in reverse(chat) key "${m.at}:${i}" {
+        Column {
+          fill: width
+          gap: 2
+          Text { text: m.r == "op" ? "ECHO" : "YOU"; font: hud; fontSize: 10.5; letterSpacing: 2.5; color: m.r == "op" ? accent : muted; align: m.r == "op" ? "start" : "end" }
+          Text {
+            text: i == 0 && m.r == "op" && typing ? sub(m.t, 0, floor((time - opSeen) * 48)) + "█" : m.t
+            font: hud
+            fontSize: 14
+            color: m.r == "op" ? hotc : foreground
+            align: m.r == "op" ? "start" : "end"
+          }
+        }
+      }
+      if len(chat) == 0 && !thinking {
+        Text { text: "echo ▸ line open. ask me anything."; font: hud; fontSize: 14; color: hotc }
+      }
+    }
+  }
+
+  component DockApp(a) {
+    Box {
+      weight: 1
+      height: 54
+      align: center
+      onTap: open(a.key)
+      Box {
+        size: 44
+        align: center
+        background: alpha(accent, 0.07)
+        border: 1
+        borderColor: alpha(accent, 0.3)
+        if a.hasIcon {
+          Image { src: a.mask; size: 28; tint: accent; label: a.label }
+        } else {
+          Text { text: a.initials; font: hud; fontSize: 15; color: accent }
+        }
+      }
+    }
+  }
+
+  padding: 0
+  Box {
+    fill: true
+    padding: 0
+    // A tap on the code: an agent under the finger is purged; anywhere else a ripple goes through the rain.
+    onTap: {
+      lastTap = time
+      let hits = range(6).filter(i => ag[i].on == 1 && abs(x - (ag[i].c + 0.5) * cw) < cw * 1.6 && y > (ag[i].y - 12) * rh && y < (ag[i].y + 2) * rh)
+      if len(hits) > 0 {
+        let i = hits[0]
+        ag = set(ag, i, merge(ag[i], {on: 0, k: rt}))
+        combo = time - lastKill < 1.6 ? combo + 1 : 1
+        lastKill = time
+        if !hunt {
+          hunt = true
+          score = 0
+          lives = 3
+          nextAt = time + 0.8
+        }
+        score = score + 100 * min(combo, 10)
+        purged = purged + 1
+        haptic(combo >= 3 ? "strong" : "medium")
+        if snd { sound(combo == 5 ? sBullet : (combo >= 2 ? sCombo : sPurge)) }
+        if combo == 5 {
+          btUntil = time + 3.5
+          flash = "BULLET TIME"
+          flashAt = time
+        } else if combo >= 2 {
+          flash = "x${min(combo, 10)} COMBO"
+          flashAt = time
+        }
+      } else {
+        ripple = [x, y, rt]
+        haptic("light")
+      }
+    }
+    Shader {
+      fill: true
+      fallback: background
+      uniforms: {
+        ink: accent, hot: hotc, bgc: background, alert: red, wdp: W, ncols: ncols, tt: rt,
+        density: 0.85, dg: digits ?? [0, 0, 0, 0], pg: pgD, mch: mch, boot: boot,
+        colon: now % 2 == 0 ? 1 : 0, crow: ws == 1 ? crow : -99, cin: clamp((boot - 1.5) / 1.3, 0, 1),
+        ag: ag.map(a => [a.c, a.y, a.on, a.k]), rp: ripple, glt: rt - glitchAt, bt: bt, dim: 0
+      }
+      code: """{SHADER}"""
+    }
+    Column {
+      fill: true
+      gap: 0
+      opacity: winA
+      padding: [12, top + 4, 12, 0]
+      // ---- the HUD bar, as the desktop's ----
+      Row {
+        height: 32
+        fill: width
+        align: center
+        gap: 6
+        Box {
+          size: 26
+          align: center
+          border: 1.5
+          borderColor: accent
+          onTap: launcher("drawer")
+          Text { text: "N"; font: hud; fontSize: 15; color: accent }
+        }
+        for n in [1, 2, 3, 4, 5] {
+          Box {
+            width: 24
+            height: 24
+            align: center
+            border: ws == n ? 0 : 1
+            borderColor: alpha(accent, 0.55)
+            background: ws == n ? accent : transparent
+            onTap: { if ws != n { ws = n; haptic("light") } }
+            Text { text: "${n}"; font: hud; fontSize: 13; color: ws == n ? background : alpha(foreground, 0.8); bold: ws == n }
+          }
+        }
+        Text { text: wsNames[ws - 1]; font: hud; fontSize: 11; letterSpacing: 2; color: accent; padding: [4, 0, 0, 0] }
+        Spacer { weight: 1 }
+        Text { text: fmtTime(now, "HH:mm:ss"); font: hud; fontSize: 17; letterSpacing: 2.5; color: foreground }
+        Spacer { weight: 1 }
+        Text { text: snd ? "♪" : "♪̸"; fontSize: 14; color: snd ? accent : muted; padding: [6, 4]; onTap: snd = !snd }
+        Text { text: temp ?? ""; font: hud; fontSize: 13; color: accent }
+        Text { text: "${bat.level ?? "…"}%"; font: hud; fontSize: 13; color: (bat.level ?? 100) <= 15 && !bat.charging ? red : (bat.charging ? hotc : accent) }
+      }
+      Spacer { height: 1; fill: width; background: alpha(accent, 0.6) }
+      Spacer { height: 5; fill: width; background: linear(0, 0, 0, 1, [alpha(accent, 0.18), alpha(accent, 0)]) }
+      if ws == 1 {
+        Spacer { height: max(4, winTop - top - 4 - 38) }
+        // ---- NEO: the clock's window; the time itself is drawn by the rain behind it ----
+        Box {
+          height: winH
+          fill: width
+          Frame { tag: "N E O"; right: hunt ? "HUNT ON" : "PURGED ${purged}" }
+          Column {
+            fill: true
+            gap: 0
+            padding: [14, 0, 14, 10]
+            Spacer { weight: 1 }
+            Text { text: upper(fmtTime(now, "EEEE · d MMMM yyyy")); font: hud; fontSize: 12.5; letterSpacing: 3; color: accent; align: center; maxLines: 1 }
+            Spacer { height: 8 }
+            // The operator's line, typed out, or the hunt's readout.
+            Box {
+              fill: width
+              height: 20
+              if hunt || time - failAt < 3.5 {
+                Row {
+                  fill: width
+                  align: center
+                  gap: 10
+                  Text { text: "SCORE ${pad(score, 5, "0")}"; font: hud; fontSize: 13.5; color: hotc }
+                  Text { text: combo >= 2 ? "x${min(combo, 10)}" : ""; font: hud; fontSize: 13.5; color: yellow }
+                  Spacer { weight: 1 }
+                  Text { text: join(range(3).map(i => i < lives ? "◆" : "◇"), " "); fontSize: 13; color: lives <= 1 ? red : accent }
+                  Text { text: "BEST ${best}"; font: hud; fontSize: 12; color: muted }
+                }
+              } else {
+                Canvas {
+                  fill: true
+                  let shown = sub(opLine, 0, floor((time - msgAt) * 34))
+                  let any = len(ag.filter(a => a.on == 1)) > 0
+                  text(any ? "▲ AGENT IN THE CODE · TAP THE RED" : "> " + shown + (floor(time * 2.5) % 2 == 0 ? "█" : " "), 0, height / 2, size: 12.5, font: hud, color: any ? (floor(time * 3) % 2 == 0 ? red : bright_red) : foreground)
+                }
+              }
+            }
+          }
+          // Combos, bullet time, a lost trace: a word that flares over the window and fades.
+          Canvas {
+            fill: true
+            let age = time - flashAt
+            if age < 1.4 {
+              layer(clamp(1.4 - age, 0, 1)) {
+                text(flash, width / 2, height * 0.5 - age * 18, size: flash == "BULLET TIME" ? 30 : 22, font: hud, align: center, letterSpacing: 6, color: contains(flash, "LOST") ? red : hotc)
+              }
+            }
+          }
+        }
+        Spacer { weight: 1 }
+        // ---- FASTFETCH: the phone at a glance; a tap runs the real one (no room for it sideways) ----
+        Box {
+          visible: W < H
+          fill: width
+          height: 214
+          Frame { tag: "F A S T F E T C H"; glow: 0.7 }
+          Column {
+            fill: true
+            gap: 3
+            padding: [16, 22, 14, 12]
+            background: alpha(background, 0.72)
+            onTap: terminal("fastfetch; exec bash", "fastfetch")
+            Row {
+              gap: 0
+              fill: width
+              Text { spans: [{text: "root", color: accent}, {text: "@", color: foreground}, {text: host, color: accent}]; font: hud; fontSize: 15; maxLines: 1; weight: 1 }
+              for c in [red, accent, yellow, blue, magenta, cyan] {
+                Box { width: 13; height: 9; background: c; padding: 0 }
+                Spacer { width: 3 }
+              }
+            }
+            Spacer { height: 4 }
+            Key { k: "os"; v: "Arch Linux ARM · Android ${dev.android ?? "…"}" }
+            Key { k: "host"; v: "${dev.maker ?? ""} ${dev.model ?? ""}" }
+            Key { k: "kernel"; v: kernel }
+            Key { k: "uptime"; v: sys.uptime != null ? fmtDuration(sys.uptime) : null }
+            Key { k: "packages"; v: pk != null ? "${pk} (pacman), ${sys.apps ?? "…"} (android)" : "${sys.apps ?? "…"} (android)" }
+            Bar { k: "memory"; used: mem.used; total: mem.total; label: mem ? "${fmtBytes(mem.used)} / ${fmtBytes(mem.total)}" : null }
+            Bar { k: "disk"; used: disk.used; total: disk.total; label: disk ? "${fmtBytes(disk.used)} / ${fmtBytes(disk.total)}" : null }
+            Bar { k: "battery"; used: bat.level; total: 100; label: "${bat.level ?? "…"}% · ${bat.charging ? "charging" : "on battery"}" }
+          }
+        }
+        Spacer { height: 12 }
+      } else if ws == 2 {
+        // ---- BTOP: the phone's load, live ----
+        Spacer { height: 12 }
+        Box {
+          fill: width
+          weight: 1
+          Frame { tag: "B T O P"; right: "${tw[1] ?? sys.cpu.cores ?? "…"} CORES" }
+          Column {
+            fill: true
+            gap: 6
+            padding: [14, 22, 14, 12]
+            background: alpha(background, 0.7)
+            Row {
+              fill: width
+              Text { text: "cpu"; font: hud; fontSize: 13; color: accent; width: 60 }
+              Text { text: cpuNow != null ? "${fixed(cpuNow, 1)}%" : "…"; font: hud; fontSize: 20; color: hotc; weight: 1 }
+              Text { text: "${tw[2] ?? "…"} procs"; font: hud; fontSize: 12; color: muted }
+            }
+            Canvas {
+              fill: width
+              height: 110
+              let n = len(cpuHist)
+              let bw = width / 48
+              rect(0, 0, width, height, stroke: alpha(accent, 0.25), width: 1)
+              for v, i in cpuHist {
+                let h = clamp((v ?? 0) / graphMax, 0, 1) * (height - 4)
+                rect(width - (n - i) * bw + 1, height - 2 - h, max(bw - 2, 1), max(h, 1), fill: linear(0, height, 0, 0, [alpha(accent, 0.25), accent, hotc]))
+              }
+              for k in range(floor(height / 4)) { line(0, k * 4 + 3, width, k * 4 + 3, stroke: alpha(background, 0.5), width: 1) }
+            }
+            Bar { k: "memory"; used: mem.used; total: mem.total; label: mem ? "${fmtBytes(mem.used)} / ${fmtBytes(mem.total)}" : null }
+            Bar { k: "disk"; used: disk.used; total: disk.total; label: disk ? "${fmtBytes(disk.used)} / ${fmtBytes(disk.total)}" : null }
+            Key { k: "net"; v: "▼ ${fmtBytes(down)}/s   ▲ ${fmtBytes(up)}/s" }
+            Key { k: "power"; v: pw.current != null ? "${round(pw.current)} mA · ${fixed(abs(pw.watts ?? 0), 1)} W ${pw.current > 0 ? "in" : "out"}" : "${bat.level ?? "…"}%" }
+            Spacer { height: 4 }
+            Row {
+              fill: width
+              Text { text: "pid"; font: hud; fontSize: 12; color: muted; width: 62 }
+              Text { text: "program"; font: hud; fontSize: 12; color: muted; weight: 1 }
+              Text { text: "mem"; font: hud; fontSize: 12; color: muted; width: 58; align: end }
+              Text { text: "cpu%"; font: hud; fontSize: 12; color: muted; width: 52; align: end }
+            }
+            for p in procs {
+              Row {
+                fill: width
+                Text { text: p.pid; font: hud; fontSize: 12.5; color: muted; width: 62; maxLines: 1 }
+                Text { text: p.name; font: hud; fontSize: 12.5; color: foreground; weight: 1; maxLines: 1 }
+                Text { text: fmtBytes(p.mem); font: hud; fontSize: 12.5; color: foreground; width: 58; align: end }
+                Text { text: fixed(p.cpu, 1); font: hud; fontSize: 12.5; color: p.cpu > 20 ? yellow : accent; width: 52; align: end }
+              }
+            }
+            Spacer { weight: 1 }
+          }
+        }
+        Spacer { height: 12 }
+      } else if ws == 3 {
+        // ---- SIGNAL: what's playing, who's knocking, when you're pulled out ----
+        Spacer { height: 12 }
+        Box {
+          fill: width
+          height: 164
+          Frame { tag: "N O W   P L A Y I N G"; right: media.playing ? "LIVE" : "IDLE" }
+          Row {
+            fill: true
+            gap: 14
+            padding: [14, 20, 14, 12]
+            background: alpha(background, 0.7)
+            Box {
+              size: 112
+              background: alpha(accent, 0.08)
+              border: 1
+              borderColor: alpha(accent, 0.4)
+              align: center
+              onTap: media("open")
+              if media.art != null {
+                Image { src: media.art; size: 110; fit: cover }
+                Box { size: 110; background: alpha(accent, 0.18) }
+              } else {
+                Text { text: "♪"; fontSize: 40; color: accent }
+              }
+            }
+            Column {
+              weight: 1
+              gap: 4
+              Text { text: media.available == false ? "allow notification access" : (media.title ?? "nothing playing"); font: hud; fontSize: 15; color: hotc; maxLines: 2 }
+              Text { text: media.artist ?? (media.app ?? ""); font: hud; fontSize: 12.5; color: accent; maxLines: 1 }
+              Spacer { weight: 1 }
+              Progress { value: media.duration ? (media.position ?? 0) / media.duration * 100 : 0; color: accent; track: alpha(accent, 0.15); height: 3 }
+              Row {
+                fill: width
+                gap: 0
+                for c in [["⏮", "previous"], [media.playing ? "⏸" : "▶", "toggle"], ["⏭", "next"]] {
+                  Box {
+                    weight: 1
+                    height: 36
+                    align: center
+                    onTap: { media(c[1]); haptic("light") }
+                    Text { text: c[0]; fontSize: 20; color: accent }
+                  }
+                }
+              }
+            }
+          }
+        }
+        Spacer { height: 14 }
+        Box {
+          fill: width
+          weight: 1
+          Frame { tag: "I N C O M I N G"; right: "${notes.count ?? 0} WAITING" }
+          Column {
+            fill: true
+            gap: 2
+            padding: [12, 20, 12, 10]
+            background: alpha(background, 0.7)
+            if notes.available == false {
+              Text { text: "> allow notification access to see who's knocking"; font: hud; fontSize: 13; color: foreground; onTap: notification("open", "") }
+            } else if len(feed) == 0 {
+              Text { text: "> the line is quiet."; font: hud; fontSize: 13; color: foreground }
+            }
+            for n in feed key n.key {
+              Row {
+                fill: width
+                gap: 10
+                padding: [2, 7]
+                onTap: notification("open", n.key)
+                Image { src: n.icon; size: 26; tint: accent }
+                Column {
+                  weight: 1
+                  gap: 0
+                  Text { spans: [{text: lower(n.app ?? ""), color: accent}, {text: "  " + fmtAgo(n.time, now), color: muted}]; font: hud; fontSize: 11.5; maxLines: 1 }
+                  Text { text: n.title ?? ""; font: hud; fontSize: 13.5; color: hotc; maxLines: 1 }
+                  Text { text: n.text ?? ""; font: hud; fontSize: 12; color: foreground; maxLines: 1 }
+                }
+              }
+            }
+            Spacer { weight: 1 }
+            Spacer { height: 1; fill: width; background: alpha(accent, 0.25) }
+            Text { text: alarm.set ? "> next alarm ${fmtTime(alarm.time, "EEE HH:mm")} · in ${fmtDuration(max(0, alarm.time - (now ?? 0)))}" : "> no alarm set"; font: hud; fontSize: 12.5; color: accent; padding: [0, 6, 0, 0] }
+          }
+        }
+        Spacer { height: 12 }
+      } else if ws == 5 {
+        // ---- OPERATOR: ECHO on the line; a tap on the prompt opens the chat with the keyboard ----
+        Spacer { height: 12 }
+        Box {
+          fill: width
+          weight: 1
+          Frame { tag: "O P E R A T O R"; right: thinking ? "DECODING" : "LINE OPEN" }
+          Column {
+            fill: true
+            gap: 8
+            padding: [14, 22, 14, 12]
+            background: alpha(background, 0.72)
+            ChatLog { }
+            // Quick lines to send with one tap.
+            if !thinking {
+              Flow {
+                fill: width
+                gap: 6
+                for q in ["status report", "tell me something strange", "give me a mission", "what should i eat?"] {
+                  Text { text: q; font: hud; fontSize: 12; color: accent; padding: [9, 5]; border: 1; borderColor: alpha(accent, 0.35); background: alpha(accent, 0.06); onTap: { pend = q; run("setsid -f neo-operator ${sh(q)} >/dev/null 2>&1"); haptic("light") } }
+                }
+              }
+            }
+            Row {
+              fill: width
+              gap: 8
+              align: center
+              padding: [12, 11]
+              border: 1
+              borderColor: accent
+              background: alpha(accent, 0.08)
+              onTap: screen()
+              Text { text: ">"; font: hud; fontSize: 15; color: accent }
+              Text { text: "transmit to echo…"; font: hud; fontSize: 14; color: muted; weight: 1 }
+              Text { text: floor(time * 2) % 2 == 0 ? "█" : " "; fontSize: 14; color: accent }
+            }
+          }
+        }
+        Spacer { height: 12 }
+      } else {
+        // ---- HUNT: nothing but the rain and the scoreboard ----
+        Spacer { height: 14 }
+        Box {
+          fill: width
+          height: 64
+          Frame { tag: "H U N T"; right: "BEST ${best}" }
+          Row {
+            fill: true
+            align: center
+            gap: 14
+            padding: [16, 8, 16, 4]
+            background: alpha(background, 0.55)
+            Text { text: pad(score, 6, "0"); font: hud; fontSize: 26; letterSpacing: 3; color: hotc }
+            Text { text: combo >= 2 ? "x${min(combo, 10)}" : ""; font: hud; fontSize: 18; color: yellow }
+            Spacer { weight: 1 }
+            Text { text: join(range(3).map(i => i < lives ? "◆" : "◇"), " "); fontSize: 18; color: lives <= 1 ? red : accent }
+          }
+        }
+        Box {
+          fill: width
+          weight: 1
+          Canvas {
+            fill: true
+            let age = time - flashAt
+            if !hunt && time - failAt > 1.5 {
+              text("TAP THE RED CODE", width / 2, height * 0.45, size: 18, font: hud, align: center, letterSpacing: 5, color: floor(time * 2) % 2 == 0 ? accent : hotc)
+              text("purged so far: ${purged}", width / 2, height * 0.45 + 30, size: 13, font: hud, align: center, color: muted)
+            }
+            if age < 1.4 {
+              layer(clamp(1.4 - age, 0, 1)) {
+                text(flash, width / 2, height * 0.3 - age * 18, size: flash == "BULLET TIME" ? 34 : 24, font: hud, align: center, letterSpacing: 6, color: contains(flash, "LOST") ? red : hotc)
+              }
+            }
+          }
+        }
+      }
+      // ---- the dock: your most used apps in the code's green, the desktop, and every app ----
+      Box {
+        fill: width
+        height: 70
+        Frame { tag: "D O C K"; glow: 0.6 }
+        Row {
+          fill: true
+          gap: 0
+          padding: [6, 8, 6, 4]
+          align: center
+          background: alpha(background, 0.6)
+          for a in dock key a.key { DockApp { a: a } }
+          if construct != null {
+            Box {
+              weight: 1
+              height: 54
+              align: center
+              onTap: open(construct.key)
+              // The Matrix desktop: a window with its brackets, code inside.
+              Canvas {
+                size: 44
+                rect(0, 0, 44, 44, fill: alpha(accent, 0.16))
+                rect(5, 8, 34, 28, stroke: accent, width: 1.2)
+                path([[5, 14], [5, 8], [11, 8]], stroke: hotc, width: 2.4)
+                path([[33, 36], [39, 36], [39, 30]], stroke: hotc, width: 2.4)
+                for i in range(5) { line(10 + i * 6, 12 + (i * 7) % 9, 10 + i * 6, 31 - (i * 5) % 7, stroke: alpha(accent, 0.4 + 0.12 * i), width: 2.2) }
+              }
+            }
+          }
+          Box {
+            weight: 1
+            height: 54
+            align: center
+            onTap: launcher("drawer")
+            Canvas {
+              size: 30
+              for i in range(9) { rect((i % 3) * 11, floor(i / 3) * 11, 8, 8, fill: accent) }
+            }
+          }
+        }
+      }
+      Spacer { height: bottom + 10 }
+    }
+      // Coming into view: the connection types itself out, then the code pours in over it.
+    if boot < 1.9 {
+      Canvas {
+        fill: true
+        let lines = ["> CONNECTING", "> NODE ${upper(host)}", "> TRACE CLEAN", "> ENTERING"]
+        let k = floor(boot * 34)
+        let used = [0, 13, 13 + 6 + len(host), 13 + 6 + len(host) + 14]
+        layer(clamp((1.9 - boot) / 0.3, 0, 1)) {
+          for l, i in lines {
+            text(sub(l, 0, clamp(k - used[i], 0, len(l))) + (k >= used[i] && k < used[i] + len(l) + 4 && floor(boot * 8) % 2 == 0 ? "█" : ""), 28, height * 0.42 + i * 26, size: 15, font: hud, letterSpacing: 3, color: i == 3 ? hotc : accent)
+          }
+        }
+      }
+    }
+}
+
+  // The chat full screen, with the keyboard: Back returns to home.
+  screen {
+    Box {
+      fill: true
+      background: background
+      Column {
+        fill: true
+        gap: 10
+        padding: [14, 14, 14, 10]
+        Row {
+          fill: width
+          align: center
+          gap: 10
+          Text { text: "O P E R A T O R"; font: hud; fontSize: 14; color: foreground; weight: 1 }
+          Text { text: thinking ? "DECODING" : "LINE OPEN"; font: hud; fontSize: 11; letterSpacing: 2; color: accent }
+          Text { text: "[wipe]"; font: hud; fontSize: 12; color: muted; padding: [6, 4]; onTap: run("neo-operator --clear") }
+        }
+        Spacer { height: 1; fill: width; background: alpha(accent, 0.6) }
+        ChatLog { }
+        Row {
+          fill: width
+          gap: 8
+          align: center
+          padding: [10, 6]
+          border: 1
+          borderColor: accent
+          Text { text: ">"; font: hud; fontSize: 15; color: accent }
+          // No onSubmit, which would drop the keyboard after each message: Enter's newline sends instead.
+          Input {
+            weight: 1
+            text: draft
+            lines: 3
+            placeholder: "transmit to echo…"
+            focus: true
+            underline: false
+            onChange: {
+              if endsWith(value, "\n") {
+                let outMsg = trim(value)
+                draft = ""
+                if outMsg != "" && pend == "" {
+                  pend = outMsg
+                  run("setsid -f neo-operator ${sh(outMsg)} >/dev/null 2>&1")
+                }
+              } else {
+                draft = value
+              }
+            }
+          }
+          Box {
+            size: 40
+            align: center
+            background: trim(draft) != "" && pend == "" ? accent : alpha(accent, 0.15)
+            onTap: {
+              let outMsg = trim(draft)
+              if outMsg != "" && pend == "" {
+                pend = outMsg
+                draft = ""
+                run("setsid -f neo-operator ${sh(outMsg)} >/dev/null 2>&1")
+              }
+            }
+            Text { text: "▶"; fontSize: 16; color: trim(draft) != "" && pend == "" ? background : accent }
+          }
+        }
+      }
+    }
+  }
+}
